@@ -1,0 +1,679 @@
+import { api, safe, t, translate, toMoney, currentLanguage, languagePreference, setLanguage, planName, duration, streams, preferredCountry, regionRate, estimate } from './i18n.js';
+import { cartPass, setCart, updateCart, renderSitePage, sitePageTitles, whatsappHref, whatsappButton } from './site-pages.js';
+
+const $=(selector)=>document.querySelector(selector);
+const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
+let boot, admin, activeTab='Overview', activeThread, threadTimer, messagesKey, authMode='login', mailChallenge='', orderTimer;
+let checkoutPlan, checkoutCoupon=sessionStorage.getItem('streamharbor-coupon') || '', priceQuote, quoteVersion=0;
+let lastInvoice=null, invoiceBusy=false;
+let selectedCountry=localStorage.getItem('streamharbor-country') || '';
+let localQuote=null, regionRequest=0;
+$('#language').value=languagePreference();
+$('#language').onchange=(event)=>{setLanguage(event.target.value); if(boot) render().catch(showFatal);};
+const label=(key)=>safe(t(key));
+const countryName=(code)=>new Intl.DisplayNames([currentLanguage()],{type:'region'}).of(code);
+function regionOptions() {
+  return boot.regions.map(code=>'<option value="'+safe(code)+'" '+(code===selectedCountry?'selected':'')+'>'+safe(countryName(code))+'</option>').join('');
+}
+function bindRegion(selector) {
+  const select=$(selector);
+  if(select) select.onchange=()=>{
+    selectedCountry=select.value;localStorage.setItem('streamharbor-country',selectedCountry);loadRegionRate();paintInvoiceLink();
+  };
+}
+async function loadRegionRate() {
+  const stamp=++regionRequest;
+  localQuote=null;paintRegionEstimate();
+  const quote=await regionRate(selectedCountry);
+  if(stamp===regionRequest) {localQuote=quote;paintRegionEstimate();}
+}
+function paintRegionEstimate() {
+  const node=$('#checkout-estimate');
+  if(node && priceQuote) {
+    const converted=estimate(priceQuote.total,localQuote);
+    node.hidden=!converted;node.textContent=converted?t('approxPrice')+' '+converted+' · '+t('payableEUR'):'';
+  }
+}
+const day=(date)=>new Intl.DateTimeFormat(currentLanguage(),{dateStyle:'medium',timeZone:'UTC'}).format(new Date(date.includes('T')?date:date.replace(' ','T')+'Z'));
+const title=(name,kicker,description='')=>'<div class="portal-top"><p class="eyebrow">'+safe(kicker)
+  +'</p><h1>'+safe(name)+'</h1>'+(description?'<p>'+safe(description)+'</p>':'')+'</div>';
+const status=(value)=>'<span class="status-pill '+(['active','sent'].includes(value)?'good':['paid','pending','queued'].includes(value)?'warn':['failed','refunded'].includes(value)?'bad':'')
+  +'">'+safe(({ paid:'Paid · awaiting setup',active:'Active',pending:'Pending',refunded:'Refunded',failed:'Failed',expired:'Expired',sent:'Sent',queued:'Queued',declined:'Declined' })[value] || value)+'</span>';
+const note=(text)=>'<p class="notice">'+safe(text)+'</p>';
+const feedback=(form,message,ok=false)=>{
+  const element=form.querySelector('[role="status"]');
+  element.textContent=message;
+  element.classList.toggle('success',ok);
+};
+const result='<p class="status-text" role="status"></p>';
+const table=(head,body)=>'<div class="table-wrap"><table class="data-table"><thead><tr>'
+  +head.map(v=>'<th scope="col">'+safe(v)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+const cells=(...fields)=>'<tr>'+fields.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
+function showFatal(error) { root.innerHTML=title('Could not open this page','STREAMHARBOR TV')+note(error.message); }
+function onSubmit(selector,action) {
+  const form=$(selector);
+  if (!form) return;
+  form.onsubmit=async(event)=>{
+    event.preventDefault();
+    const button=event.submitter || form.querySelector('[type="submit"]');
+    button.disabled=true;feedback(form,'');
+    try { await action(new FormData(form),form); }
+    catch(error) { feedback(form,error.message); }
+    finally { button.disabled=false; }
+  };
+}
+function googleUrl(nextPlan='') {
+  const flow=({'/checkout':'checkout','/trial':'trial','/admin':'admin'})[locationPath] || 'account';
+  const query=new URLSearchParams({flow,hl:currentLanguage()});
+  if(nextPlan) query.set('plan',nextPlan);
+  return '/api/oauth/google?'+query;
+}
+function authFields(mode, nextPlan='') {
+  const register=mode==='register';
+  const first=register?'createAccount':'signIn';
+  const oauthError=query.get('oauth');
+  const googleMark='<img src="/google.svg" width="20" height="20" alt="">';
+  const provider=boot.google?'<a id="google-sign-in" class="google-action" href="'+safe(googleUrl(nextPlan))+'">'+googleMark+label('googleContinue')+'</a>'
+    :'<button class="google-action" type="button" disabled aria-describedby="google-provider-note">'+googleMark+label('googleContinue')+'</button><small class="muted" id="google-provider-note">'+label('googleDisabled')+'</small>';
+  const tabs=[['login','signIn'],['register','createAccount'],['otp','emailCode']];
+  const top='<div class="google-entry">'+provider+'</div>'
+    +(oauthError?note(t(({'password-account':'googlePassword',cancelled:'googleCancelled'})[oauthError] || 'googleFailed')):'')
+    +'<p class="auth-divider">'+label('orWithEmail')+'</p><div class="portal-tabs">'+tabs.map(([id,key])=>'<button type="button" data-auth="'+id+'" aria-pressed="'
+      +(mode===id)+'">'+label(key)+'</button>').join('')+'</div>';
+  if(mode==='otp') {
+    if(!boot.emailCode) return top+note(t('mailDisabled'));
+    if(mailChallenge) return top+'<form class="stack" id="otp-verify"><p class="notice">'+label('nextCode')+'</p><label>'+label('codeLabel')
+      +'<input name="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required></label>'
+      +result+'<button type="submit" class="button">'+label('verifyCode')+'</button><button type="button" class="button button-outline" id="new-email-code">'+label('changeEmail')+'</button></form>';
+    return top+'<form class="stack" id="otp-send"><label>'+label('email')+'<input name="email" type="email" autocomplete="email" maxlength="254" required></label>'
+      +'<label>'+label('optionalPassword')+'<input name="password" type="password" autocomplete="current-password" maxlength="128"></label>'
+      +result+'<button type="submit" class="button">'+label('sendCode')+'</button></form>';
+  }
+  return top
+    +'<form class="stack" id="auth-form">'
+    +(register?'<label>'+label('displayName')+'<input name="name" autocomplete="name" maxlength="80" required></label>':'')
+    +'<label>'+label('email')+'<input name="email" type="email" autocomplete="email" maxlength="254" required></label>'
+    +'<label for="auth-password">'+label('password')+'</label><div class="auth-password"><input id="auth-password" name="password" type="password" autocomplete="'+(register?'new-password':'current-password')
+    +'" maxlength="128" '+(register?'minlength="12" aria-describedby="pass-help"':'')+' required><button type="button" class="button button-outline button-small" id="toggle-password" aria-controls="auth-password" aria-pressed="false">'+label('showPassword')+'</button></div>'
+    +(register?'<small id="pass-help" class="muted">'+label('passMinimum')+'</small>':'')+result
+    +'<button class="button" type="submit">'+label(first)+'</button>'
+    +'</form>';
+}
+function bindAuth(mode, repaint) {
+  for(const button of document.querySelectorAll('[data-auth]')) button.onclick=()=>repaint(button.dataset.auth);
+  const fresh=$('#new-email-code');
+  if(fresh) fresh.onclick=()=>{mailChallenge='';repaint('otp');};
+  onSubmit('#otp-send',async values=>{
+    const {challenge}=await api('/api/auth/email-code/send',Object.fromEntries(values));
+    mailChallenge=challenge;repaint('otp');$('#otp-verify input')?.focus();
+  });
+  onSubmit('#otp-verify',async values=>{
+    await api('/api/auth/email-code/verify',{challenge:mailChallenge,code:values.get('code')});location.reload();
+  });
+  const toggle=$('#toggle-password'), password=$('#auth-password');
+  if(toggle) toggle.onclick=()=>{
+    const visible=password.type==='password';password.type=visible?'text':'password';
+    toggle.textContent=t(visible?'hidePassword':'showPassword');toggle.setAttribute('aria-pressed',String(visible));
+  };
+  onSubmit('#auth-form',async values=>{
+    await api('/api/'+(mode==='register'?'register':'login'),Object.fromEntries(values));
+    location.reload();
+  });
+}
+function authBox(mode=authMode) {
+  authMode=mode;
+  root.innerHTML='<div class="auth-layout"><aside class="auth-art"><img src="/media/city.webp" alt=""><div><p class="eyebrow">STREAMHARBOR TV</p><h2 data-t="welcomeScreen">'+label('welcomeScreen')+'</h2><p>'+label('authBenefits')+'</p></div></aside>'
+    +'<section class="panel auth-panel">'+title(t(mode==='register'?'createAccount':'signIn'),'MEMBER ACCESS',t('authBenefits'))+authFields(mode)+'</section></div>';
+  bindAuth(mode,authBox);
+}
+function chooseCheckoutPlan(id) {
+  return boot.plans.find(plan=>plan.id===id) || boot.plans[0];
+}
+function discountLine(key, value, emphasis=false) {
+  return '<div'+(emphasis?' class="checkout-total"':'')+'><dt>'+label(key)+'</dt><dd>'+safe(value)+'</dd></div>';
+}
+function paintOrderSummary(busy=false) {
+  const panel=$('#checkout-breakdown');
+  if(!panel) return;
+  const { total, subtotal, discount }=priceQuote;
+  $('#summary-plan').textContent=planName(checkoutPlan);
+  $('#summary-plan-meta').textContent=duration(checkoutPlan.months)+' · '+streams(checkoutPlan.connections);
+  panel.innerHTML=discountLine('subtotal',toMoney(subtotal))
+    +discountLine('discount',discount?'−'+toMoney(discount):toMoney(0))
+    +discountLine('dueToday',toMoney(total),true);
+  const submit=$('#checkout-submit');
+  if(submit) submit.disabled=!boot.payments || busy;
+  const clear=$('#coupon-clear');
+  if(clear) clear.hidden=!checkoutCoupon;
+  paintRegionEstimate();
+  paintInvoiceLink(busy);
+}
+function checkoutInvoice() {
+  if(!boot.whatsapp) return '';
+  if(!boot.invoiceAssistance) return whatsappButton(boot.whatsapp,t('waGreeting'));
+  return '<section class="invoice-callout stack"><div><h3>'+label('waInvoice')+'</h3><p class="muted">'+label('waInvoiceHelp')+'</p></div>'
+    +(boot.user?'<form class="stack" id="invoice-form"><button class="button whatsapp-button" id="invoice-request" type="submit">'+label('waRequest')+'</button>'
+      +result+'<a id="checkout-whatsapp" class="button whatsapp-button" hidden target="_blank" rel="noopener noreferrer">'+label('whatsapp')+'</a></form>'
+      :'<a id="checkout-whatsapp" class="button whatsapp-button" target="_blank" rel="noopener noreferrer">'+label('whatsapp')+'</a>')
+    +'</section>';
+}
+const invoiceKey=()=>JSON.stringify([checkoutPlan?.id,checkoutCoupon,selectedCountry,priceQuote?.total]);
+function paintInvoiceLink(busy=false) {
+  const link=$('#checkout-whatsapp'), submit=$('#invoice-request');
+  if(!link || !checkoutPlan || !priceQuote) return;
+  if(submit) submit.disabled=busy || invoiceBusy;
+  const existing=lastInvoice?.key===invoiceKey()?lastInvoice:null;
+  link.hidden=Boolean(boot.user && !existing);
+  if(link.hidden) {link.removeAttribute('href');return;}
+  const details=t('waDraft')+'\n'+planName(checkoutPlan)+' · '+duration(checkoutPlan.months)
+    +'\n'+t('totalPrice')+': '+toMoney(priceQuote.total)
+    +(selectedCountry?'\n'+t('country')+': '+countryName(selectedCountry):'')
+    +(existing?'\n'+t('waRef')+': '+existing.id:'');
+  const href=whatsappHref(existing?.number || boot.whatsapp,details);
+  if(href) link.href=href;else link.hidden=true;
+}
+function clearCoupon(resetInput=true) {
+  quoteVersion++;
+  checkoutCoupon='';
+  sessionStorage.removeItem('streamharbor-coupon');
+  priceQuote={ subtotal:checkoutPlan.amount, discount:0, total:checkoutPlan.amount };
+  if(resetInput) $('#coupon-code').value='';
+  paintOrderSummary();
+}
+async function verifyCoupon(code, form) {
+  if(!code) {clearCoupon();return;}
+  const revision=++quoteVersion, id=checkoutPlan.id;
+  paintOrderSummary(true);
+  try {
+    const totals=await api('/api/checkout/quote',{ planId:id,coupon:code });
+    if(revision!==quoteVersion || !form.isConnected) return;
+    priceQuote=totals;checkoutCoupon=totals.code;
+    sessionStorage.setItem('streamharbor-coupon',checkoutCoupon);
+    form.elements.coupon.value=checkoutCoupon;
+    feedback(form,t('couponApplied')+' '+checkoutCoupon,true);
+  } catch(error) {
+    if(revision!==quoteVersion || !form.isConnected) return;
+    clearCoupon(false);
+    feedback(form,error.message);
+  } finally {
+    if(form.isConnected && (revision===quoteVersion || checkoutPlan.id===id)) paintOrderSummary();
+  }
+}
+function checkout() {
+  checkoutPlan=chooseCheckoutPlan(checkoutPlan?.id || query.get('plan'));
+  if(!checkoutPlan) {
+    root.innerHTML=title(t('checkout'),'STREAMHARBOR TV')+note(t('noPlans'))+'<a class="button button-outline checkout-back" href="/#plans">'+label('navPlans')+'</a>';
+    return;
+  }
+  priceQuote={ subtotal:checkoutPlan.amount, discount:0, total:checkoutPlan.amount };
+  root.innerHTML='<div class="checkout-shell"><a class="checkout-return" href="/#plans">← '+label('navPlans')+'</a>'
+    +title(t('checkout'),'STREAMHARBOR TV',t('checkoutIntro'))
+    +'<div class="checkout-layout"><div class="checkout-options">'
+    +'<section class="panel checkout-option"><div class="checkout-section-head"><span>01</span><h2>'+label('selectPass')+'</h2></div>'
+    +'<fieldset class="checkout-passes"><legend class="sr-only">'+label('selectPass')+'</legend>'
+    +boot.plans.map(plan=>'<label class="checkout-pass"><input type="radio" name="pass" value="'+safe(plan.id)+'" '+(plan.id===checkoutPlan.id?'checked':'')
+      +'><span><strong>'+safe(planName(plan))+'</strong><small>'+safe(duration(plan.months))+'</small></span><b>'+safe(toMoney(plan.amount))+'</b></label>').join('')
+    +'</fieldset><label class="checkout-country">'+label('country')+'<select class="control" id="checkout-country"><option value="">'+label('countryPick')+'</option>'+regionOptions()+'</select></label></section>'
+    +'<section class="panel checkout-option" id="checkout-account"><div class="checkout-section-head"><span>02</span><h2>'+label('checkoutAccount')+'</h2></div>'
+    +(boot.user?'<p class="muted">'+safe(boot.user.email)+'</p>':'<div id="checkout-auth">'+authFields(authMode,checkoutPlan.id)+'</div>')+'</section>'
+    +'<section class="panel checkout-option"><div class="checkout-section-head"><span>03</span><h2>'+label('couponCode')+'</h2></div>'
+    +'<form class="stack" id="coupon-form"><label class="sr-only" for="coupon-code">'+label('couponCode')+'</label><div class="coupon-fields">'
+    +'<input id="coupon-code" name="coupon" maxlength="32" value="'+safe(checkoutCoupon)+'" autocomplete="off" spellcheck="false" placeholder="'+label('enterCoupon')+'">'
+    +'<button class="button button-outline" type="submit">'+label('applyCoupon')+'</button><button class="button button-outline" id="coupon-clear" type="button" hidden>'+label('removeCoupon')+'</button></div>'+result+'</form></section></div>'
+    +'<aside class="panel checkout-summary stack"><header><p class="eyebrow">'+label('orderSummary')+'</p><h2 id="summary-plan"></h2><p id="summary-plan-meta" class="muted"></p></header>'
+    +'<dl class="checkout-breakdown" id="checkout-breakdown" aria-live="polite"></dl><p id="checkout-estimate" class="local-amount" hidden></p><p class="muted">'+label('noAutoRenew')+'</p>'
+    +(boot.payments
+      ?(boot.user ? '<form id="checkout-form" class="stack"><label class="check-label"><input type="checkbox" name="terms" required>'+label('agreePolicies')+'</label>'+result+'<button id="checkout-submit" class="button" type="submit">'+label('continue')+'</button></form>'
+        : '<a class="button" href="#checkout-account">'+label('signInToPay')+'</a>')
+      : '<p class="checkout-unavailable" role="status">'+label('paymentUnavailable')+'</p><button id="checkout-submit" class="button" type="button" disabled>'+label('continue')+'</button>')
+    +checkoutInvoice()
+    +'<div class="checkout-policy"><a href="/terms">'+label('terms')+'</a><a href="/privacy">'+label('privacy')+'</a><a href="/refunds">'+label('refundPolicy')+'</a></div>'
+    +'<a class="checkout-return" href="/?chat=1">'+label('needHelp')+'</a></aside></div></div>';
+  bindRegion('#checkout-country');
+  if(!boot.user) bindCheckoutAuth();
+  function bindCheckoutAuth() {
+    bindAuth(authMode,mode=>{
+      authMode=mode;$('#checkout-auth').innerHTML=authFields(authMode,checkoutPlan.id);bindCheckoutAuth();
+    });
+  }
+  paintOrderSummary(Boolean(checkoutCoupon));
+  const couponForm=$('#coupon-form');
+  onSubmit('#coupon-form',(values,form)=>verifyCoupon(String(values.get('coupon')).trim(),form));
+  $('#coupon-clear').onclick=()=>{ clearCoupon();feedback(couponForm,''); };
+  if(checkoutCoupon) verifyCoupon(checkoutCoupon,couponForm);
+  for(const input of document.querySelectorAll('[name="pass"]')) input.onchange=()=>{
+    if(!input.checked) return;
+    checkoutPlan=chooseCheckoutPlan(input.value);
+    history.replaceState(null,'','/checkout?plan='+encodeURIComponent(checkoutPlan.id));
+    if(!boot.user) {
+      const google=$('#google-sign-in');
+      if(google) google.href=googleUrl(checkoutPlan.id);
+    }
+    priceQuote={ subtotal:checkoutPlan.amount, discount:0, total:checkoutPlan.amount };
+    paintOrderSummary(Boolean(checkoutCoupon));
+    if(checkoutCoupon) verifyCoupon(checkoutCoupon,couponForm);
+  };
+  onSubmit('#checkout-form',async values=>{
+    const purchase=await api('/api/checkout',{planId:checkoutPlan.id,coupon:checkoutCoupon,expectedTotal:priceQuote.total,country:$('#checkout-country').value,acceptedTerms:values.has('terms')});
+    sessionStorage.removeItem('streamharbor-coupon');
+    sessionStorage.setItem('streamharbor-pending-order',purchase.orderId);
+    location.assign(purchase.url);
+  });
+  onSubmit('#invoice-form',async(values,form)=>{
+    const key=invoiceKey();
+    invoiceBusy=true;
+    try {
+      const request=await api('/api/invoices/request',{planId:checkoutPlan.id,coupon:checkoutCoupon,country:selectedCountry,expectedTotal:priceQuote.total});
+      lastInvoice={key,id:request.id,number:request.whatsapp};
+      if(form.isConnected && key===invoiceKey()) feedback(form,t('waPrepared')+' '+request.id,true);
+    } finally {
+      invoiceBusy=false;paintInvoiceLink();
+    }
+  });
+}
+function orderCard(order) {
+  const expired=order.status==='active' && new Date(order.expires_at)<new Date();
+  return '<article class="order-card"><div class="order-head"><h3>'+safe(order.plan_name)+'</h3>'+status(expired?'expired':order.status)
+    +'</div><p class="muted">'+safe(duration(order.months))+' · '+safe(toMoney(order.amount))+' · '+safe(day(order.created_at))
+    +'</p><small class="muted">Order ID: '+safe(order.id)+'</small>'
+    +(order.coupon?'<p class="muted">'+label('couponCode')+': '+safe(order.coupon)+'</p>':'')
+    +(order.country?'<p class="muted">'+label('country')+': '+safe(countryName(order.country))+'</p>':'')
+    +(order.expires_at?'<p>'+label('expires')+' <strong>'+safe(day(order.expires_at))+'</strong></p>':'')
+    +(order.setup_note?'<p class="setup-note"><strong>'+label('setup')+':</strong> '+safe(order.setup_note)+'</p>':'')
+    +(order.access_url?'<a class="button button-small button-outline" rel="noopener noreferrer" target="_blank" href="'+safe(order.access_url)+'">'+label('setup')+'</a>':'')
+    +'<a class="checkout-return" href="/order-confirmation?order='+encodeURIComponent(order.id)+'">'+label('orderConfirmation')+'</a>'
+    +'</article>';
+}
+async function confirmationPage(attempt=0) {
+  if(!boot.user) return authBox();
+  const id=query.get('order') || '';
+  const {order}=await api('/api/order/confirmation?order='+encodeURIComponent(id));
+  const confirmed=['paid','active'].includes(order.status);
+  if(confirmed && sessionStorage.getItem('streamharbor-pending-order')===order.id) {
+    if(cartPass()===order.plan_id) setCart('');
+    sessionStorage.removeItem('streamharbor-pending-order');
+  }
+  root.innerHTML='<div class="portal-narrow confirmation-page">'+title(t('orderConfirmation'),'STREAMHARBOR TV',
+      confirmed?t('orderConfirmed'):order.status==='pending'?t('checkingPayment'):'')+'<article class="panel stack"><div class="order-head"><h2>'+safe(order.plan_name)
+      +'</h2>'+status(order.status)+'</div><p class="muted">'+safe(duration(order.months))+' · '+safe(day(order.created_at))+'</p>'
+      +'<p><small>Order ID</small><br><b>'+safe(order.id)+'</b></p><div class="price-summary"><span>'+label('totalPrice')+'</span><strong>'
+      +safe(toMoney(order.amount))+'</strong></div><a class="button" href="/account">'+label('checkAccount')+'</a>'
+      +whatsappButton(boot.whatsapp,t('waGreeting')+'\n'+t('orderConfirmation')+': '+order.id)
+      +(order.status==='pending'?'<button class="button button-outline" type="button" id="check-payment">Check again</button>':'')+'</article></div>';
+  const refresh=$('#check-payment');
+  if(refresh) refresh.onclick=()=>{clearTimeout(orderTimer);confirmationPage().catch(showFatal);};
+  if(order.status==='pending' && attempt<8) orderTimer=setTimeout(()=>confirmationPage(attempt+1).catch(showFatal),4000);
+}
+async function account() {
+  if(!boot.user) return authBox();
+  const current=await api('/api/account');
+  const payment=query.get('payment');
+  root.innerHTML=title(t('myAccount'),'STREAMHARBOR TV','Welcome, '+current.user.name+'.')
+    +(payment==='received'?note('Returned from checkout. Payment status updates after confirmation from Stripe.'):'')
+    +'<div class="portal-grid account-grid"><section class="panel stack"><div class="order-head"><h2>'
+    +label('orders')+'</h2><a class="button button-small" href="/#plans">'+label('getPass')+'</a></div><div class="order-list">'
+    +(current.orders.length?current.orders.map(orderCard).join(''):note('No passes yet. Explore the store to choose your first pass.'))
+    +'</div></section><aside class="panel stack"><h2>'+label('settings')+'</h2><form class="stack" id="profile">'
+    +'<label>'+label('displayName')+'<input name="name" value="'+safe(current.user.name)+'" maxlength="80" required></label>'
+    +'<p class="muted">'+safe(current.user.email)+'</p>'+result+'<button class="button button-outline" type="submit">'+label('save')+'</button></form>'
+    +'<div class="portal-links"><a class="button button-small button-outline" href="/?chat=1">'+label('support')+'</a>'
+    +'<a class="button button-small button-outline" href="/trial">'+label('freeTrial')+'</a><a class="button button-small button-outline" href="/help">'+label('helpGuides')+'</a>'
+    +(current.user.role!=='customer'?'<a class="button button-small" href="/admin">Admin workspace</a>':'')
+    +'</div></aside></div>';
+  onSubmit('#profile',async(values,form)=>{await api('/api/account',{name:values.get('name')});feedback(form,'Profile saved.',true);});
+}
+const devices=['Smart TV','Fire TV','Android','iOS','Windows','macOS','Other'];
+async function trialPage() {
+  if(!boot.user) {
+    root.innerHTML=title(t('freeTrial'),'STREAMHARBOR TV',t('trialTeaser'))+'<div class="panel portal-narrow">'+authFields(authMode)+'</div>';
+    bindAuth(authMode,mode=>{authMode=mode;trialPage().catch(showFatal);});return;
+  }
+  const {trial}=await api('/api/trial');
+  root.innerHTML=title(t('freeTrial'),'STREAMHARBOR TV',t('trialTeaser'))+'<section class="panel stack portal-narrow">'
+    +(trial?'<div class="order-head"><h2>'+label('trialStatus')+'</h2>'+status(trial.status)+'</div><p class="muted">'+safe(trial.device)+' · '+safe(countryName(trial.country))+'</p>'
+      +(trial.expires_at?'<p>'+label('expires')+' '+safe(new Intl.DateTimeFormat(currentLanguage(),{dateStyle:'medium',timeStyle:'short'}).format(new Date(trial.expires_at)))+'</p>':'')
+      +(trial.note?'<p class="setup-note">'+safe(trial.note)+'</p>':'')+(trial.status==='pending'?note(t('trialPending')):'')
+      :'<form class="stack" id="trial-form"><label>'+label('country')+'<select class="control" name="country" id="trial-country" required><option value="">'+label('countryPick')+'</option>'+regionOptions()+'</select></label>'
+      +'<label>'+label('devicePick')+'<select class="control" name="device" required>'+devices.map(d=>'<option>'+safe(d)+'</option>').join('')+'</select></label>'
+      +result+'<button class="button" type="submit">'+label('requestTrial')+'</button></form>')
+    +'<div class="portal-links"><a class="button button-outline" href="/help">'+label('helpGuides')+'</a><a class="button button-outline" href="/?chat=1">'+label('chat')+'</a></div></section>';
+  bindRegion('#trial-country');
+  onSubmit('#trial-form',async values=>{await api('/api/trial',Object.fromEntries(values));await trialPage();});
+}
+function regionsPage() {
+  const total=boot.channelCount;
+  const featureKeys=['featureSport','featureFilm','featureWorld','featureTV','featureDocs','featureCulture'];
+  root.innerHTML=title(t('regionLineup'),'STREAMHARBOR TV',t('availability'))+'<div class="portal-grid"><section class="panel stack">'
+    +'<h2>'+label('countryPick')+'</h2><label class="sr-only" for="region-picker">'+label('country')+'</label><select class="control" id="region-picker"><option value="">'+label('countryPick')+'</option>'
+    +regionOptions()+'</select><p id="region-choice" class="notice" role="status"></p><p class="muted">'+label('regionVerify')+'</p>'
+    +'<div class="portal-links"><a class="button" href="/trial">'+label('requestTrial')+'</a><a class="button button-outline" href="/?chat=1">'+label('chat')+'</a></div></section>'
+    +'<aside class="panel stack"><h2>'+label('lineupCategories')+'</h2>'
+    +(total?'<p class="amount">'+safe(new Intl.NumberFormat(currentLanguage()).format(total))+'+ '+label('channels')+'</p>':'')
+    +'<ul class="lineup-list">'+featureKeys.map(key=>'<li>'+label(key)+'</li>').join('')+'</ul></aside></div>';
+  bindRegion('#region-picker');
+  const select=$('#region-picker'), update=select.onchange;
+  const preview=()=>$('#region-choice').textContent=select.value?countryName(select.value)+' · '+t('regionVerify'):t('countryPick');
+  select.onchange=()=>{update();preview();};
+  preview();
+}
+const helpTopics=[
+  ['android','Android phone, tablet & Android TV',[
+    'Update Android or Google TV, leave enough free storage, and connect to a stable network.',
+    'Look for the compatible player named in your account in Google Play. Check the developer and device compatibility before installing.',
+    'Open the player. Choose the source or login type specified in your active order. Enter only the details from your account.',
+    'Load the source, then test one listed channel. On Android TV, verify that the player supports your remote and TV model.',
+  ]],
+  ['fire','Amazon Fire TV',[
+    'Update Fire OS and make sure your device is registered to the correct Amazon region.',
+    'Search the Amazon Appstore for the player listed in your order, then install it and open it.',
+    'Enter the setup details shown in your account. If the official app is unavailable, ask support for a compatible option for your model.',
+  ]],
+  ['smart','Samsung, LG and other Smart TVs',[
+    'Check the TV settings for brand, model, year and operating system. Samsung Tizen and LG webOS use different app stores.',
+    'Install a compatible player from your TV’s store and confirm how it accepts your provider’s setup format.',
+    'Follow the instructions in your active order and test playback. For older models without a supported app, use a compatible streaming device.',
+  ]],
+  ['ios','iPhone, iPad and Apple TV',[
+    'Check that the compatible player supports your specific device and iOS, iPadOS or tvOS version.',
+    'Install it from the App Store, open it and import the source using the setup instructions in your account.',
+    'If the provider supports casting, connect both devices to the same local network and use your player’s casting control.',
+  ]],
+  ['desktop','Windows and macOS',[
+    'Use a current desktop player recommended for your setup format.',
+    'Open the player’s network source or playlist import screen and follow the instructions in your account.',
+    'Confirm playback on a single device before using additional devices. Keep your source URL and credentials private.',
+  ]],
+];
+function helpPage() {
+  root.innerHTML=title(t('helpGuides'),'STREAMHARBOR TV','Start with your device, then use the exact setup instructions in your active order.')
+    +'<div class="admin-layout help-layout"><nav class="panel stack help-menu" aria-label="Setup topics">'
+    +helpTopics.map(([id,name])=>'<a href="#'+id+'">'+safe(name)+'</a>').join('')+'<a href="#troubleshooting">Troubleshooting</a><a href="/?chat=1">'+label('chat')+'</a></nav>'
+    +'<div class="stack"><section class="panel"><h2>Before you start</h2><p class="muted">Check that your pass or trial is active. Open My Account for your setup details and device limit. Confirm the player, connection format and app-store region before buying any separate app.</p></section>'
+    +helpTopics.map(([id,name,steps])=>'<section id="'+id+'" class="panel help-article"><h2>'+safe(name)+'</h2><ol>'
+      +steps.map(step=>'<li>'+safe(step)+'</li>').join('')+'</ol></section>').join('')
+    +'<section class="panel help-article" id="troubleshooting"><h2>Troubleshooting</h2>'
+    +'<details><summary>Source or login is rejected</summary><p>Check for extra spaces, the correct source type and an active subscription. Never post login details in a public message.</p></details>'
+    +'<details><summary>Playback buffers or stops</summary><p>Test on one device, pause other large downloads, restart the player and router, and try Ethernet or a stronger Wi-Fi connection. Note the error and affected channel.</p></details>'
+    +'<details><summary>Channels or program guide are missing</summary><p>Refresh the source and guide in your player, check the time zone and ask support whether the item is available in your region.</p></details>'
+    +'<details><summary>Too many simultaneous streams</summary><p>Stop playback on another device, wait for the player to disconnect, then try again. Check the simultaneous connection limit on the order.</p></details>'
+    +'<details><summary>App does not appear in the store</summary><p>Check the exact model, OS and region. Share them with support so the team can suggest a compatible app or device.</p></details></section></div></div>';
+  if(location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+}
+const policies = {
+  '/terms':['terms',[
+    ['Accounts and access','Keep account credentials and setup links private. Use the service on compatible devices and within the simultaneous connection limit shown at purchase.'],
+    ['Passes and trials','Paid passes are one-time purchases; they do not auto-renew. A trial is limited to one request per account, is subject to approval, and lasts 24 hours from activation.'],
+    ['Availability','Programming, resolution and device compatibility can differ by region, plan and provider. Check with support before ordering if a particular channel or device is essential.'],
+    ['Use and billing','Use the service where available and comply with applicable rules. Checkout shows the total and discount before payment. Support can review billing and access issues.'],
+  ]],
+  '/privacy':['privacy',[
+    ['What is collected','We collect account details, country and device selections, order and trial records, and messages you send to support. Sign-in and guest chat use cookies.'],
+    ['How information is used','We use these details to manage accounts and orders, activate access, respond to support requests, send service updates, and prevent fraud.'],
+    ['Service providers','The payment provider processes payments. We do not store full card details. Google sign-in and email delivery may be handled by the configured providers.'],
+    ['Preferences and requests','Language, country and the coupon in your checkout are stored by your browser. Contact support to ask about access, correction or deletion of your information. Records may be kept for billing, security or legal needs.'],
+  ]],
+  '/refunds':['refundPolicy',[
+    ['Request a review','Contact support with your order ID, purchase date and a short description of the issue. Do not send full card details or passwords.'],
+    ['What is reviewed','Support reviews duplicate charges, failed activation, and service issues against the order history and applicable consumer rights. Refund eligibility depends on the circumstances and the laws that apply.'],
+    ['How refunds are issued','If approved, a refund is sent through the original payment provider. The provider or bank determines when it appears. Refunded passes may be deactivated.'],
+    ['Consumer rights','Nothing in this policy limits any refund, withdrawal or other mandatory consumer rights that apply to your purchase.'],
+  ]],
+};
+function policyPage() {
+  const [heading,sections]=policies[locationPath];
+  root.innerHTML='<div class="policy-page">'+title(t(heading),'STREAMHARBOR TV')
+    +'<nav class="portal-links" aria-label="Policies">'+Object.entries(policies).map(([path,[key]])=>'<a class="button button-small button-outline" href="'+safe(path)+'"'+(path===locationPath?' aria-current="page"':'')+'>'+label(key)+'</a>').join('')+'</nav>'
+    +'<div class="stack policy-body">'+sections.map(([name,copy])=>'<section class="panel"><h2>'+safe(name)+'</h2><p class="muted">'+safe(copy)+'</p></section>').join('')
+    +'<a class="button" href="/?chat=1">'+label('chat')+'</a></div></div>';
+}
+function planEdit(plan=null) {
+  return '<form class="panel stack plan-edit" data-id="'+safe(plan?.id)+'"><h3>'+safe(plan?plan.name:'Create a plan')+'</h3>'
+    +'<label>Plan name<input name="name" maxlength="40" required value="'+safe(plan?.name)+'"></label>'
+    +'<label>Duration in months<input type="number" name="months" min="1" max="60" value="'+safe(plan?.months)+'" required></label>'
+    +'<label>Price in EUR<input type="number" name="amount" min="1" max="1000" step="0.01" value="'+(plan?(plan.amount/100).toFixed(2):'')+'" required></label>'
+    +'<label>Simultaneous streams<input type="number" name="connections" min="1" max="10" value="'+(plan?.connections || 1)+'" required></label>'
+    +'<label class="check-label"><input name="enabled" type="checkbox" '+(!plan||plan.enabled?'checked':'')+'>Visible in store</label>'
+    +result+'<button type="submit" class="button button-small button-outline">'+(plan?'Save plan':'Create plan')+'</button></form>';
+}
+function supportSettings() {
+  const settings=admin.settings;
+  const check=(name,label)=>'<label class="check-label"><input type="checkbox" name="'+name+'" '+(settings[name]?'checked':'')+'>'+label+'</label>';
+  return '<form class="panel stack" id="store-support-settings"><h2>Contact and assistance</h2><p class="muted">Changes apply to the store on the next page refresh.</p>'
+    +'<label>WhatsApp number<input type="tel" autocomplete="off" name="whatsappNumber" maxlength="30" value="'+safe(settings.whatsappNumber?'+'+settings.whatsappNumber:'')+'"></label>'
+    +'<label>Support email (optional)<input type="email" name="supportEmail" maxlength="254" value="'+safe(settings.supportEmail)+'"></label>'
+    +check('whatsappEnabled','Show WhatsApp links')+check('invoiceEnabled','Allow checkout invoice requests')+check('autoAnswers','Enable live-chat automatic answers')
+    +result+'<button class="button" type="submit">Save support settings</button></form>';
+}
+function adminInvoices() {
+  return '<div class="panel stack"><div><h2>Invoice requests</h2><p class="muted">Follow up in WhatsApp. These requests are not payments or issued invoices.</p></div>'
+    +(admin.invoices.length?table(['Reference','Customer','Pass','Quote','Status',''],admin.invoices.map(row=>cells(safe(row.id),
+      safe(row.email),safe(row.plan_name)+' · '+safe(duration(row.months)),safe(toMoney(row.amount)),safe(row.status),
+      tinyButton('Review','invoice',row.id))).join('')):note('No invoice requests yet.'))
+    +'<dialog id="invoice-review" class="console-dialog"><form class="panel stack" id="invoice-review-form"><h2>Review invoice request</h2><p id="invoice-review-meta" class="muted"></p><input type="hidden" name="id">'
+    +'<label>Status<select name="status" class="control"><option value="requested">Requested</option><option value="contacted">Contacted</option><option value="closed">Closed</option></select></label>'
+    +'<label>Staff note<textarea name="note" maxlength="1000"></textarea></label>'+result
+    +'<div class="portal-links"><button class="button button-outline" id="invoice-review-cancel" type="button">Cancel</button><button class="button" type="submit">Save request</button></div></form></dialog></div>';
+}
+const tinyButton=(text,action,id)=>'<button class="button button-small button-outline" type="button" data-'+action+'="'+safe(id)+'">'+safe(text)+'</button>';
+let refundsInProgress=false;
+function adminOrders() {
+  const owner=admin.user.role==='owner';
+  return '<div class="panel"><h2>Orders</h2>'+ (admin.orders.length?table(['Customer','Pass','Total','Status','Actions'],
+    admin.orders.map(order=>cells(safe(order.name)+'<br><small class="muted">'+safe(order.email)+'</small>',
+      safe(order.plan_name)+'<br><small class="muted">'+safe(day(order.created_at))+(order.coupon?' · '+safe(order.coupon):'')+'</small>',
+      safe(toMoney(order.amount)),status(order.status),
+      '<div class="portal-links">'+(order.status==='paid'?tinyButton('Activate','activate',order.id):'')
+      +(owner&&['paid','active'].includes(order.status)?tinyButton('Refund','refund',order.id):'')+'</div>')).join(''))
+    :note('No orders yet.'))+'<p class="status-text" role="status" id="order-error"></p>'
+    +'<dialog id="activation-dialog" class="console-dialog"><form class="panel stack" id="activate-form"><h2>Activate order</h2>'
+    +'<input type="hidden" name="id"><label>HTTPS access link<input name="access" type="url" maxlength="500"></label>'
+    +'<label>Setup instructions<textarea name="note" maxlength="1000"></textarea></label>'+result
+    +'<div class="portal-links"><button type="button" id="cancel-activate" class="button button-outline">Cancel</button><button type="submit" class="button">Activate</button></div></form></dialog></div>';
+}
+function adminUsers() {
+  return '<div class="panel"><h2>Accounts and permissions</h2>'+table(['Name','Email','Role','Access'],
+    admin.users.map(user=>cells(safe(user.name),safe(user.email),safe(user.role),user.role==='owner'?'—':
+      tinyButton(user.role==='support'?'Remove staff access':'Make support','role',user.id))).join(''))+'<p id="user-error" class="status-text" role="status"></p></div>';
+}
+function adminTrials() {
+  return '<div class="panel stack"><h2>Trial requests</h2>'+(admin.trials.length ? table(['Customer','Country','Device','Status','Review'],
+    admin.trials.map(item=>cells(safe(item.email),safe(countryName(item.country)),safe(item.device),status(item.status),
+      item.status==='pending'?tinyButton('Review','trial',item.user_id):'—')).join('')):note('No trial requests yet.'))
+    +'<dialog id="trial-review" class="console-dialog"><form class="panel stack" id="trial-review-form"><h2>Review trial</h2>'
+    +'<input type="hidden" name="id"><label>Decision<select class="control" name="action"><option value="active">Activate for 24 hours</option><option value="declined">Decline</option></select></label>'
+    +'<label>Setup instructions or reason<textarea name="note" maxlength="1500"></textarea></label>'+result
+    +'<div class="portal-links"><button type="button" id="close-trial-review" class="button button-outline">Cancel</button><button type="submit" class="button">Save decision</button></div></form></dialog></div>';
+}
+function couponEditor(coupon) {
+  const ends=coupon?.expires_at ? new Date(new Date(coupon.expires_at).valueOf()-86400000).toISOString().slice(0,10) : '';
+  return '<form class="panel stack coupon-editor"><h3>'+safe(coupon?.code || 'Create a coupon')+'</h3>'
+    +'<label>Code<input name="code" value="'+safe(coupon?.code)+'" maxlength="32" minlength="3" pattern="[A-Za-z0-9][A-Za-z0-9\\-]{2,31}" '+(coupon?'readonly':'')+' required></label>'
+    +'<label>Discount (%)<input name="percent" type="number" min="1" max="90" value="'+safe(coupon?.percent)+'" required></label>'
+    +'<label>Last valid day (UTC)<input name="expiry" type="date" value="'+safe(ends)+'"></label>'
+    +'<label class="check-label"><input name="enabled" type="checkbox" '+(!coupon || coupon.enabled?'checked':'')+'>Enabled</label>'
+    +(coupon?'<p class="muted">Paid uses: '+safe(coupon.redeemed)+'</p>':'')
+    +result+'<button class="button button-outline" type="submit">'+(coupon?'Save coupon':'Create coupon')+'</button></form>';
+}
+function adminInbox() {
+  return '<div class="portal-grid inbox-grid"><aside class="panel stack"><h2>Conversations</h2>'
+    +(admin.threads.length?admin.threads.map(thread=>'<button class="thread-item" type="button" data-thread="'+safe(thread.id)+'" aria-pressed="'
+      +(activeThread===thread.id)+'"><strong>'+safe(thread.name)+'</strong><small>'+safe(thread.email || 'Store visitor')+'</small><small>'
+      +safe(thread.body)+'</small></button>').join(''):note('No support messages yet.'))
+    +'</aside><section class="panel"><h2>Support chat</h2><div class="chat-messages" id="staff-messages" role="log" aria-live="polite">'
+    +note('Select a conversation.')+'</div><form hidden class="chat-compose" id="staff-chat"><label class="sr-only" for="reply">Reply</label>'
+    +'<input id="reply" name="message" maxlength="1000" required placeholder="Write a reply…"><button class="button button-small" type="submit">Send</button>'
+    +result+'</form></section></div>';
+}
+function adminOverview() {
+  const {pendingTrials,openChats,openInvoices,orderActivity}=admin.overview;
+  const totals=new Map(orderActivity.map(item=>[item.day,item.total]));
+  const today=new Date().toISOString().slice(0,10);
+  const baseline=new Date(today+'T00:00:00Z').valueOf();
+  const points=Array.from({length:14},(_,index)=>{
+    const date=new Date(baseline-(13-index)*86400000).toISOString().slice(0,10);
+    return [date,totals.get(date) || 0];
+  });
+  const max=Math.max(1,...points.map(point=>point[1]));
+  const summary=points.reduce((count,point)=>count+point[1],0);
+  const line=points.map((point,index)=>(12+index*27)+','+(105-83*point[1]/max).toFixed(1)).join(' ');
+  const cards=[
+    ['Orders awaiting activation',admin.stats.waiting,'Orders'],
+    ['Trial requests to review',pendingTrials,'Trials'],
+    ['Conversations awaiting reply',openChats,'Support'],
+    ['Invoice requests to review',openInvoices,'Invoices'],
+  ];
+  return '<div class="admin-overview stack"><section class="panel stack"><div class="order-head"><h2>Action queue</h2><small class="muted">Live from your workspace</small></div>'
+    +'<div class="admin-action-grid">'+cards.map(([title,value,tab])=>'<button type="button" class="admin-action-card" data-admin-tab="'+safe(tab)+'"><strong>'+safe(value)
+      +'</strong><span>'+safe(title)+'</span></button>').join('')+'</div></section><section class="panel stack"><div class="order-head"><h2>Order activity</h2><strong>'+safe(summary)+' in 14 days</strong></div>'
+    +(summary?'<svg class="activity-chart" viewBox="0 0 375 116" aria-hidden="true"><path d="M12 22h351M12 64h351M12 105h351"/><polyline points="'+line+'"/></svg>'
+      :note('No payment orders in the last 14 days.'))
+    +'<details><summary>Daily order counts (UTC)</summary>'+table(['Date','Orders'],points.map(([date,count])=>cells(safe(date),safe(count))).join(''))+'</details></section></div>';
+}
+async function syncThread() {
+  if(!activeThread || activeTab!=='Support' || document.hidden) return;
+  const thread=activeThread, list=$('#staff-messages');
+  try {
+    const {messages}=await api('/api/admin/chat?thread='+encodeURIComponent(thread));
+    if(thread!==activeThread || !list?.isConnected) return;
+    const key=thread+':'+messages.at(-1)?.id;
+    if(key===messagesKey) return;
+    messagesKey=key;
+    list.innerHTML=messages.map(msg=>'<div class="bubble '+(msg.sender==='staff'?'visitor':'staff')+'"><small>'
+      +safe(msg.name)+'</small>'+safe(msg.body)+'</div>').join('');
+    list.scrollTop=list.scrollHeight;
+    $('#staff-chat').hidden=false;
+  } catch(error) { if(list?.isConnected) list.innerHTML=note(error.message); }
+}
+async function staff() {
+  if(!boot.user) return authBox();
+  if(boot.user.role==='customer') {
+    root.innerHTML=title('Staff access required','STREAMHARBOR TV')+note('This account does not have access to the admin workspace.');
+    return;
+  }
+  admin=await api('/api/admin');
+  clearInterval(threadTimer);messagesKey=undefined;
+  const owner=admin.user.role==='owner';
+  const tabs=['Overview','Orders','Trials','Invoices','Support',...(owner?['Plans','Coupons','Accounts','Settings','Email','Audit']:[])];
+  if(!tabs.includes(activeTab)) activeTab='Overview';
+  const stats=[['Customers',admin.stats.customers],['Awaiting setup',admin.stats.waiting],['Active passes',admin.stats.active],['Stripe collected',toMoney(admin.stats.collected)]];
+  const content={
+    Overview:adminOverview,
+    Orders:adminOrders,
+    Trials:adminTrials,
+    Invoices:adminInvoices,
+    Support:adminInbox,
+    Plans:()=>'<div class="admin-plans">'+planEdit()+admin.plans.map(planEdit).join('')+'</div>',
+    Settings:supportSettings,
+    Coupons:()=>'<div class="admin-coupons">'+couponEditor()+admin.coupons.map(couponEditor).join('')+'</div>',
+    Accounts:adminUsers,
+    Email:()=>'<div class="panel stack"><h2>Email delivery</h2>'+note((admin.emailUsage.configured?'SMTP configured. ':'SMTP not configured. ')+
+      admin.emailUsage.used+' of '+admin.emailUsage.limit+' send attempts used in the last 24 hours.')+(admin.mail.length?table(['Recipient','Subject','Status','Attempts'],admin.mail.map(mail=>
+      cells(safe(mail.recipient),safe(mail.subject),status(mail.status),safe(mail.attempts))).join('')):note('No email has been queued.'))+'</div>',
+    Audit:()=>'<div class="panel"><h2>Audit log</h2>'+(admin.audit.length?table(['Staff account','Action','Record','Date'],admin.audit.map(entry=>
+      cells(safe(entry.actor),safe(entry.action),safe(entry.subject),safe(day(entry.created_at)))).join('')):note('No admin changes have been recorded.'))+'</div>',
+  };
+  root.innerHTML=title('Admin workspace','STREAMHARBOR OPERATIONS','Signed in as '+admin.user.email+' · '+admin.user.role)
+    +'<div class="stats">'+stats.map(([key,value])=>'<article class="stat"><span>'+safe(key)+'</span><strong>'+safe(value)+'</strong></article>').join('')
+    +'</div><div class="admin-layout"><nav class="portal-tabs admin-nav" aria-label="Admin sections">'+tabs.map(tab=>'<button type="button" data-admin-tab="'+safe(tab)+'" aria-pressed="'
+      +(tab===activeTab)+'">'+safe(tab)+'</button>').join('')+'<button type="button" id="refresh-admin">Refresh</button></nav><section class="admin-content">'+content[activeTab]()+'</section></div>';
+  for(const button of document.querySelectorAll('[data-admin-tab]')) button.onclick=()=>{activeTab=button.dataset.adminTab;staff().catch(showFatal);};
+  $('#refresh-admin').onclick=()=>staff().catch(showFatal);
+  onSubmit('#store-support-settings',async(values,form)=>{
+    const saved=await api('/api/admin/settings',{whatsappNumber:values.get('whatsappNumber'),supportEmail:values.get('supportEmail'),
+      whatsappEnabled:values.has('whatsappEnabled'),invoiceEnabled:values.has('invoiceEnabled'),autoAnswers:values.has('autoAnswers')});
+    admin.settings=saved.settings;feedback(form,'Support settings saved.',true);
+  });
+  for(const button of document.querySelectorAll('[data-invoice]')) button.onclick=()=>{
+    const invoice=admin.invoices.find(row=>row.id===button.dataset.invoice), form=$('#invoice-review-form');
+    form.elements.id.value=invoice.id;form.elements.status.value=invoice.status;form.elements.note.value=invoice.staff_note;
+    $('#invoice-review-meta').textContent=invoice.id+' · '+invoice.plan_name+' · '+invoice.country+' · '+toMoney(invoice.amount);
+    feedback(form,'');$('#invoice-review').showModal();
+  };
+  if($('#invoice-review-cancel')) $('#invoice-review-cancel').onclick=()=>$('#invoice-review').close();
+  onSubmit('#invoice-review-form',async values=>{await api('/api/admin/invoice',Object.fromEntries(values));$('#invoice-review').close();await staff();});
+  for(const button of document.querySelectorAll('[data-activate]')) button.onclick=()=>{
+    $('#activate-form [name=id]').value=button.dataset.activate;$('#activation-dialog').showModal();
+  };
+  if($('#cancel-activate')) $('#cancel-activate').onclick=()=>$('#activation-dialog').close();
+  for(const button of document.querySelectorAll('[data-trial]')) button.onclick=()=>{
+    $('#trial-review-form [name=id]').value=button.dataset.trial;$('#trial-review').showModal();
+  };
+  if($('#close-trial-review')) $('#close-trial-review').onclick=()=>$('#trial-review').close();
+  onSubmit('#trial-review-form',async values=>{
+    await api('/api/admin/trial',Object.fromEntries(values));$('#trial-review').close();await staff();
+  });
+  onSubmit('#activate-form',async values=>{await api('/api/admin/activate',Object.fromEntries(values));$('#activation-dialog').close();await staff();});
+  for(const button of document.querySelectorAll('[data-refund]')) button.onclick=async()=>{
+    if(refundsInProgress || !confirm('Refund this order and remove account access?')) return;
+    refundsInProgress=true;button.disabled=true;
+    try { await api('/api/admin/refund',{id:button.dataset.refund});await staff(); }
+    catch(error) { $('#order-error').textContent=error.message; }
+    finally { refundsInProgress=false;button.disabled=false; }
+  };
+  for(const form of document.querySelectorAll('.plan-edit')) {
+    form.onsubmit=async(event)=>{
+      event.preventDefault();
+      const values=new FormData(form);event.submitter.disabled=true;
+      try {
+        await api('/api/admin/plan',{id:form.dataset.id || null,name:values.get('name'),months:Number(values.get('months')),amount:Math.round(Number(values.get('amount'))*100),
+          connections:Number(values.get('connections')),enabled:values.has('enabled')});
+        if(form.dataset.id) feedback(form,'Plan saved.',true);else await staff();
+      } catch(error) { feedback(form,error.message); }
+      finally { event.submitter.disabled=false; }
+    };
+  }
+  for(const form of document.querySelectorAll('.coupon-editor')) form.onsubmit=async(event)=>{
+    event.preventDefault();
+    const values=new FormData(form), button=event.submitter;
+    button.disabled=true;feedback(form,'');
+    try {
+      await api('/api/admin/coupon',{code:values.get('code'),percent:Number(values.get('percent')),expiry:values.get('expiry'),enabled:values.has('enabled')});
+      if(!form.elements.code.readOnly) await staff(); else feedback(form,'Coupon saved.',true);
+    } catch(error) { feedback(form,error.message); }
+    finally { button.disabled=false; }
+  };
+  for(const button of document.querySelectorAll('[data-role]')) button.onclick=async()=>{
+    const person=admin.users.find(item=>item.id===button.dataset.role);
+    if(!person || !confirm('Change staff permissions for '+person.email+'?')) return;
+    button.disabled=true;
+    try { await api('/api/admin/role',{id:person.id,role:person.role==='support'?'customer':'support'});await staff(); }
+    catch(error) { $('#user-error').textContent=error.message;button.disabled=false; }
+  };
+  if(activeTab==='Support'){
+    let lastTyping=0;
+    for(const button of document.querySelectorAll('[data-thread]')) button.onclick=()=>{
+      activeThread=button.dataset.thread;messagesKey=undefined;
+      for(const peer of document.querySelectorAll('[data-thread]')) peer.setAttribute('aria-pressed',String(peer===button));
+      syncThread();
+    };
+    onSubmit('#staff-chat',async(values,form)=>{
+      await api('/api/admin/chat?thread='+encodeURIComponent(activeThread),{message:values.get('message')});form.reset();await syncThread();
+    });
+    $('#reply').oninput=event=>{
+      if(!activeThread || !event.target.value || Date.now()-lastTyping<2800) return;
+      lastTyping=Date.now();api('/api/admin/chat?thread='+encodeURIComponent(activeThread),{typing:true}).catch(()=>{});
+    };
+    await syncThread();
+    threadTimer=setInterval(syncThread,3000);
+  }
+}
+async function render() {
+  translate();
+  clearTimeout(orderTimer);
+  updateCart();
+  const pageKey=({'/checkout':'checkout','/admin':'admin','/trial':'freeTrial','/regions':'regionLineup','/help':'helpGuides',
+    '/refunds':'refundPolicy','/privacy':'privacy','/terms':'terms','/order-confirmation':'orderConfirmation'})[locationPath] || sitePageTitles[locationPath] || 'myAccount';
+  document.title=(pageKey==='admin'?'Admin workspace':t(pageKey))+' · StreamHarbor TV';
+  $('#logout').hidden=!boot.user;
+  if(locationPath==='/checkout') checkout();
+  else if(locationPath==='/admin') await staff();
+  else if(locationPath==='/trial') await trialPage();
+  else if(locationPath==='/regions') regionsPage();
+  else if(locationPath==='/help') helpPage();
+  else if(locationPath==='/order-confirmation') await confirmationPage();
+  else if(Object.hasOwn(policies,locationPath)) policyPage();
+  else if(Object.hasOwn(sitePageTitles,locationPath)) renderSitePage(root,locationPath,boot,selectedCountry);
+  else await account();
+}
+$('#logout').onclick=async()=>{try{await api('/api/logout',{});location.assign('/');}catch(error){showFatal(error);}};
+try { boot=await api('/api/bootstrap');selectedCountry=preferredCountry(boot.regions);await render();if(locationPath==='/checkout') loadRegionRate(); } catch(error) { showFatal(error); }

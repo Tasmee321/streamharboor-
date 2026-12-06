@@ -1,0 +1,762 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { openStore, transaction, expirationFrom } from './store.js';
+import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget } from './services.js';
+import { answerSupport } from './support.js';
+
+const publicRoot = new URL('../public/', import.meta.url);
+const databasePath = fileURLToPath(new URL('../data/yasir.sqlite', import.meta.url));
+const sessionLife = 14 * 86400;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const trialDevices = new Set(['Smart TV','Fire TV','Android','iOS','Windows','macOS','Other']);
+const phonePattern=/^[1-9][0-9]{7,14}$/;
+const normalizePhone=value=>typeof value==='string'?value.trim().replace(/[+()\s-]/g,''):'';
+const publicPages = new Map([
+  ['/plans',['IPTV passes and pricing','Compare StreamHarbor TV pass durations, estimated local prices and simultaneous stream limits.']],
+  ['/devices',['Devices and compatibility','Find setup steps and compatibility checks for Smart TVs, Fire TV, phones, tablets and computers.']],
+  ['/faq',['Frequently asked questions','Search answers about StreamHarbor TV activation, passes, playback, trials and refunds.']],
+  ['/how-it-works',['How StreamHarbor TV works','See how to select a pass, check out, activate and set up your device.']],
+  ['/about',['About StreamHarbor TV','Learn about the StreamHarbor TV storefront, account and support.']],
+  ['/contact',['Contact support','Find the right way to get help with device compatibility, activation and billing.']],
+  ['/regions',['Countries and lineup','Explore programming categories and choose a country to check availability.']],
+  ['/trial',['Free trial','Request a 24-hour StreamHarbor TV trial without a card.']],
+  ['/help',['Device setup guides','Find step-by-step setup and troubleshooting for your device.']],
+  ['/terms',['Terms of service','Read the terms for StreamHarbor TV passes, trial access and billing.']],
+  ['/privacy',['Privacy policy','Learn how StreamHarbor TV handles account and order information.']],
+  ['/refunds',['Refund policy','Learn how to request a review of your StreamHarbor TV order.']],
+]);
+const staticFiles = new Map([
+  ['/','index.html'], ['/account','portal.html'], ['/admin','portal.html'], ['/checkout','portal.html'],
+  ...[...publicPages.keys()].map(route=>[route,'portal.html']),
+  ['/styles.css','styles.css'], ['/cinema.css','cinema.css'], ['/app.js','app.js'], ['/portal.js','portal.js'], ['/i18n.js','i18n.js'],
+  ['/site-pages.js','site-pages.js'],
+  ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'],
+  ['/media/hero.webp','media/hero.webp'], ['/media/sports.webp','media/sports.webp'],
+  ['/media/films.webp','media/films.webp'], ['/media/world.webp','media/world.webp'], ['/mark.svg','mark.svg'],
+  ['/media/display.woff2','media/display.woff2'], ['/media/body.woff2','media/body.woff2'],
+  ...['arena','city','cinema','tv','culture','desert'].map(name => ['/media/'+name+'.webp','media/'+name+'.webp']),
+]);
+const mime = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  webp: 'image/webp', svg: 'image/svg+xml', woff2: 'font/woff2' };
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+function requireOk(condition, status, message) { if (!condition) throw new HttpError(status, message); }
+function field(value, max) { return typeof value === 'string' ? value.trim().slice(0, max + 1) : ''; }
+function emailOf(value) { return field(value, 254).toLowerCase(); }
+function cookieOf(req, name) {
+  return (req.headers.cookie || '').split(';').map(pair => pair.trim()).find(pair => pair.startsWith(name + '='))?.slice(name.length + 1) || '';
+}
+function cookie(res, name, value, life, secure) {
+  res.appendHeader('Set-Cookie', name + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + life + (secure ? '; Secure' : ''));
+}
+function json(res, value, status=200) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(value));
+}
+function redirect(res, to) { res.writeHead(303, { Location: to, 'Cache-Control': 'no-store' }); res.end(); }
+async function requestBody(req, raw = false) {
+  const max = raw ? 128_000 : 16_000;
+  requireOk(!req.headers['content-length'] || Number(req.headers['content-length']) <= max, 413, 'Request too large.');
+  const chunks = [];
+  let received = 0;
+  for await (const chunk of req) {
+    received += chunk.length;
+    requireOk(received <= max, 413, 'Request too large.');
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks);
+  if (raw) return bytes;
+  requireOk(req.headers['content-type']?.includes('application/json'), 415, 'Send JSON.');
+  try {
+    const value = JSON.parse(bytes.toString('utf8'));
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch { /* Handler returns a single invalid-body response. */ }
+  throw new HttpError(400, 'Invalid JSON request.');
+}
+
+export async function createApp({ env = process.env, path = databasePath, workers = true, stripeClient, googleFetch = fetch, mailClient } = {}) {
+  const base = new URL(env.APP_URL || 'http://127.0.0.1:' + (env.PORT || 3000));
+  const local = ['localhost','127.0.0.1','[::1]'].includes(base.hostname);
+  if (!local && base.protocol !== 'https:') throw new Error('Public APP_URL must use HTTPS.');
+  if (base.pathname !== '/' || base.search || base.hash || base.username || base.password) throw new Error('APP_URL must be an origin.');
+  const secure = base.protocol === 'https:';
+  const regions=[...new Set((env.REGIONS || 'DE,IE,GB,US,CA,FR,PK,AE').split(',').map(value=>value.trim().toUpperCase()).filter(value=>/^[A-Z]{2}$/.test(value)))].slice(0,40);
+  const channelCount=Number(env.VERIFIED_CHANNEL_COUNT || 0);
+  if (!regions.length || !Number.isSafeInteger(channelCount) || channelCount<0 || channelCount>1000000) throw new Error('Invalid regional configuration.');
+  const { stripe: configuredStripe, smtp: configuredMail, google } = integrations(env, base);
+  const smtp=mailClient ?? configuredMail;
+  const stripe = stripeClient ?? configuredStripe;
+  const codeKey=secret();
+  const codeDigest=(id,code)=>createHmac('sha256',codeKey).update(id+':'+code).digest();
+  const db = openStore(path);
+  const dailyLimit=Number(env.SMTP_DAILY_LIMIT || 300);
+  if(!Number.isInteger(dailyLimit) || dailyLimit<1 || dailyLimit>300) throw new Error('SMTP_DAILY_LIMIT must be an integer from 1 to 300.');
+  const budget=createMailBudget(db,dailyLimit);
+  const defaultNumber=normalizePhone(env.WHATSAPP_NUMBER ?? '447352922395');
+  if(defaultNumber && !phonePattern.test(defaultNumber)) throw new Error('WHATSAPP_NUMBER must be an international number.');
+  function storeSettings() {
+    const stored=Object.fromEntries(db.prepare('SELECT key,value FROM store_settings').all().map(row=>[row.key,row.value]));
+    return {
+      whatsappNumber:stored.whatsappNumber ?? defaultNumber,
+      whatsappEnabled:stored.whatsappEnabled!=='false',
+      invoiceEnabled:stored.invoiceEnabled!=='false',
+      autoAnswers:stored.autoAnswers!=='false',
+      supportEmail:stored.supportEmail || '',
+    };
+  }
+  if (env.OWNER_EMAIL || env.OWNER_PASSWORD) {
+    const email = emailOf(env.OWNER_EMAIL);
+    const pass = env.OWNER_PASSWORD || '';
+    if (!emailPattern.test(email) || pass.length < 12 || pass.length > 128) throw new Error('Owner setup needs a valid email and 12–128 character password.');
+    const exists = db.prepare('SELECT role FROM users WHERE email=?').get(email);
+    if (exists && exists.role !== 'owner') throw new Error('The owner email is already in use by another account.');
+    if (!exists) db.prepare("INSERT INTO users(id,name,email,password,role) VALUES (?,?,?,?,'owner')")
+      .run(randomUUID(), 'Store owner', email, await passwordHash(pass));
+  }
+  if (!local && !db.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").get()) throw new Error('Provision an owner account before public use.');
+  const mailWorker = workers && startMailWorker(db,smtp,env.MAIL_FROM,base,budget);
+  const buckets = new Map();
+  const typingExpiry=new Map();
+  function limit(req, key, cap) {
+    const now = Date.now();
+    if (buckets.size > 2000) for (const [id, bucket] of buckets) if (bucket.end < now) buckets.delete(id);
+    const id = key + ':' + req.socket.remoteAddress;
+    const prior = buckets.get(id) || { count:0, end:0 };
+    const bucket = prior.end < now ? { count:1, end:now + 60000 } : { ...prior, count:prior.count+1 };
+    buckets.set(id,bucket);
+    requireOk(bucket.count <= cap, 429, 'Too many requests. Try again in a minute.');
+  }
+  function actor(req) {
+    const token = cookieOf(req, 'yasir_session');
+    return token ? db.prepare(`SELECT u.id,u.name,u.email,u.role FROM sessions s JOIN users u ON u.id=s.user_id
+      WHERE s.token=? AND s.expires>?`).get(hash(token), Date.now()) : null;
+  }
+  function login(res, id) {
+    const token = secret();
+    db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
+    db.prepare('INSERT INTO sessions(token,user_id,expires) VALUES (?,?,?)').run(hash(token),id,Date.now()+sessionLife*1000);
+    cookie(res,'yasir_session',token,sessionLife,secure);
+  }
+  const orderOf = (id) => db.prepare("SELECT * FROM orders WHERE id=? AND mode='stripe'").get(id);
+  const userOf = (id) => db.prepare('SELECT * FROM users WHERE id=?').get(id);
+  const audit = (user, action, subject) => db.prepare('INSERT INTO audit(actor,action,subject) VALUES (?,?,?)').run(user.email,action,subject);
+  function requireUser(user) { requireOk(user,401,'Sign in to continue.'); }
+  function requireStaff(user) { requireOk(user && user.role !== 'customer',403,'Staff access required.'); }
+  function requireOwner(user) { requireOk(user?.role === 'owner',403,'Owner access required.'); }
+  function oauthDestination(value, plan) {
+    if(value==='trial') return '/trial';
+    if(value==='admin') return '/admin';
+    if(value==='checkout') {
+      const available=plan && db.prepare('SELECT id FROM plans WHERE id=? AND enabled=1').get(plan);
+      return available ? '/checkout?plan='+encodeURIComponent(available.id) : '/checkout';
+    }
+    return '/account';
+  }
+  function chatIdentity(req,user) {
+    const token=field(cookieOf(req,'yasir_chat'),100);
+    return user ? { column:'user_id', key:user.id, subject:'user:'+user.id } :
+      token && { column:'guest_id', key:hash(token), subject:'guest:'+hash(token) };
+  }
+  function unread(identity) {
+    if(!identity) return 0;
+    return db.prepare(`SELECT count(*) AS total FROM messages WHERE ${identity.column}=? AND sender='staff'
+      AND name='StreamHarbor Support' AND id>coalesce((SELECT seen FROM chat_reads WHERE subject=?),0)`).get(identity.key,identity.subject).total;
+  }
+  function trialOf(user) {
+    const trial=db.prepare('SELECT status,device,country,note,expires_at,created_at FROM trials WHERE user_id=?').get(user.id);
+    if(!trial) return null;
+    if(trial.status==='active' && trial.expires_at<=new Date().toISOString()) {
+      trial.status='expired';trial.note=null;
+    }
+    return trial;
+  }
+  const couponCode = (value) => field(value,32).toUpperCase();
+  const validCode = (value) => /^[A-Z0-9][A-Z0-9-]{2,31}$/.test(value);
+  function quote(body) {
+    const plan = typeof body.planId==='string' && db.prepare('SELECT * FROM plans WHERE id=? AND enabled=1').get(body.planId);
+    requireOk(plan,404,'This plan is unavailable.');
+    const code = couponCode(body.coupon);
+    let discount = 0;
+    if (code) {
+      const coupon = validCode(code) && db.prepare('SELECT * FROM coupons WHERE code=? AND enabled=1').get(code);
+      requireOk(coupon && (!coupon.expires_at || coupon.expires_at > new Date().toISOString()),400,'This coupon is unavailable or has expired.');
+      discount = Math.floor(plan.amount*coupon.percent/100);
+      requireOk(discount > 0 && plan.amount-discount >= 50,400,'This coupon is not valid for the selected pass.');
+    }
+    return { plan, code, subtotal:plan.amount, discount, total:plan.amount-discount };
+  }
+  function markPaid(order, reference) {
+    transaction(db, () => {
+      const state = db.prepare("UPDATE orders SET status='paid',payment_ref=?,paid_at=? WHERE id=? AND status='pending'")
+        .run(reference,new Date().toISOString(),order.id);
+      if (!state.changes) return;
+      queueMail(db,'receipt:'+order.id,userOf(order.user_id).email,'StreamHarbor TV: Order confirmed',
+        'Order '+order.id+'\nPass: '+order.plan_name+' ('+order.months+' month(s))\nAmount paid: EUR '+(order.amount/100).toFixed(2)
+        +'\nYour order is confirmed. Setup will appear after activation.\n'+new URL('/order-confirmation?order='+encodeURIComponent(order.id),base).href);
+    });
+  }
+  function markFailed(order) {
+    transaction(db, () => {
+      if (!db.prepare("UPDATE orders SET status='failed' WHERE id=? AND status='pending'").run(order.id).changes) return;
+      queueMail(db,'failed:'+order.id,userOf(order.user_id).email,'StreamHarbor TV: Payment not completed',
+        'Order ' + order.id + ' was not paid. Start a new checkout at ' + new URL('/#plans',base).href);
+    });
+  }
+  const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req,res) => {
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('X-Frame-Options','DENY');
+    res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    if (secure) res.setHeader('Strict-Transport-Security','max-age=31536000');
+    try {
+      const url = new URL(req.url,base);
+      const route = url.pathname;
+      const get = req.method === 'GET';
+      const post = req.method === 'POST';
+      if ((get || req.method === 'HEAD') && staticFiles.has(route)) {
+        const file = staticFiles.get(route);
+        try {
+          let bytes = await readFile(new URL(file,publicRoot));
+          if(publicPages.has(route)) {
+            const [title,description]=publicPages.get(route);
+            bytes=Buffer.from(bytes.toString('utf8')
+              .replace('<title>StreamHarbor TV — Account</title>', '<title>'+title+' · StreamHarbor TV</title>')
+              .replace('<meta name="robots" content="noindex">','<meta name="description" content="'+description+'">'));
+          }
+          const type = file.split('.').at(-1);
+          res.writeHead(200, { 'Content-Type': mime[type], 'Content-Length': bytes.length,
+            'Cache-Control': type === 'webp' || type === 'woff2' ? 'public,max-age=86400' : 'no-cache' });
+          res.end(req.method === 'HEAD' ? undefined : bytes);
+          return;
+        } catch (error) {
+          if (error.code === 'ENOENT') throw new HttpError(404,'File not found.');
+          throw error;
+        }
+      }
+      if (route === '/api/stripe/webhook' && post) {
+        requireOk(stripe,404,'Webhook not configured.');
+        let event;
+        try { event = stripe.webhooks.constructEvent(await requestBody(req,true),req.headers['stripe-signature'],env.STRIPE_WEBHOOK_SECRET); }
+        catch { throw new HttpError(400,'Invalid webhook.'); }
+        const checkout = event.data.object;
+        const order = checkout.metadata?.orderId ? orderOf(checkout.metadata.orderId) : null;
+        if (order?.mode === 'stripe' && checkout.id === order.payment_ref) {
+          if (['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)
+            && checkout.payment_status === 'paid' && checkout.amount_total === order.amount && checkout.currency === 'eur') {
+            markPaid(order,checkout.payment_intent);
+          } else if (['checkout.session.expired','checkout.session.async_payment_failed'].includes(event.type)) markFailed(order);
+        }
+        return json(res,{ received:true });
+      }
+      if (post) requireOk(req.headers.origin === base.origin,403,'Invalid request origin.');
+      const user = route.startsWith('/api/') ? actor(req) : null;
+      if (get && route === '/api/bootstrap') {
+        const settings=storeSettings();
+        const whatsapp=settings.whatsappEnabled?settings.whatsappNumber:'';
+        return json(res,{ user, google:Boolean(google), emailCode:Boolean(smtp), payments:Boolean(stripe),
+          whatsapp,invoiceAssistance:Boolean(whatsapp && settings.invoiceEnabled),supportEmail:settings.supportEmail,
+          regions, channelCount, plans:db.prepare('SELECT * FROM plans WHERE enabled=1 ORDER BY months').all() });
+      }
+      if (get && route === '/api/health') return json(res,{ up:true });
+      if (get && route === '/api/region/price') {
+        const country=url.searchParams.get('country');
+        requireOk(regions.includes(country),404,'This country is not listed.');
+        return json(res,await regionalPrice(country));
+      }
+      if (post && ['/api/register','/api/login'].includes(route)) {
+        limit(req,'auth',12);
+        const body = await requestBody(req);
+        const email = emailOf(body.email);
+        const pass = body.password;
+        requireOk(email.length<=254 && emailPattern.test(email) && typeof pass==='string' && pass.length<=128 && pass.length>0,400,'Enter a valid email and password.');
+        const account = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+        if (route === '/api/register') {
+          const name = field(body.name,80);
+          requireOk(name.length>0 && name.length<=80 && pass.length>=12,400,'Enter a name and use a password with at least 12 characters.');
+          requireOk(!account,409,'This email is already registered.');
+          const encoded = await passwordHash(pass);
+          const id = randomUUID();
+          const created = db.prepare('INSERT OR IGNORE INTO users(id,name,email,password) VALUES (?,?,?,?)').run(id,name,email,encoded);
+          requireOk(created.changes,409,'This email is already registered.');
+          login(res,id);
+        } else {
+          requireOk(await passwordMatches(pass,account?.password),401,'Email or password is incorrect.');
+          login(res,account.id);
+        }
+        return json(res,{ ok:true });
+      }
+      if (post && route === '/api/logout') {
+        db.prepare('DELETE FROM sessions WHERE token=?').run(hash(cookieOf(req,'yasir_session')));
+        cookie(res,'yasir_session','',0,secure);
+        return json(res,{ ok:true });
+      }
+      if(post && route==='/api/auth/email-code/send') {
+        requireOk(smtp,503,'Email sign-in is currently unavailable.');
+        limit(req,'email-code-send',6);
+        const {email: rawEmail,password}=await requestBody(req);
+        const email=emailOf(rawEmail);
+        requireOk(email.length<=254 && emailPattern.test(email),400,'Enter a valid email address.');
+        const now=Date.now(), id=secret();
+        const account=db.prepare('SELECT id,password,role FROM users WHERE email=?').get(email);
+        const passwordValid=!account?.password || (typeof password==='string' && password.length<=128 &&
+          await passwordMatches(password,account.password));
+        const existing=db.prepare('SELECT issued FROM email_codes WHERE email=?').get(email);
+        if(account?.role && account.role!=='customer' || !passwordValid || existing?.issued>now-45000) {
+          return json(res,{challenge:id,expiresIn:600},202);
+        }
+        requireOk(budget.reserve(now),503,'The email limit has been reached. Try again later or use another sign-in method.');
+        const code=String(randomInt(1_000_000)).padStart(6,'0');
+        transaction(db,()=>{
+          db.prepare('DELETE FROM email_codes WHERE expires<=? OR email=?').run(now,email);
+          db.prepare('INSERT INTO email_codes(id,email,user_id,digest,issued,expires) VALUES (?,?,?,?,?,?)')
+            .run(id,email,account?.id || null,codeDigest(id,code).toString('hex'),now,now+600000);
+        });
+        try {
+          await smtp.sendMail({from:env.MAIL_FROM,to:email,subject:'StreamHarbor TV: Your sign-in code',
+            text:'Your StreamHarbor TV sign-in code is '+code+'. It expires in 10 minutes. If you did not request this, ignore this email.'});
+        } catch(error) {
+          db.prepare('DELETE FROM email_codes WHERE id=?').run(id);
+          console.error('Sign-in mail:',error.code || error.name);
+          throw new HttpError(503,'Email sign-in is temporarily unavailable.');
+        }
+        return json(res,{challenge:id,expiresIn:600},202);
+      }
+      if(post && route==='/api/auth/email-code/verify') {
+        requireOk(smtp,503,'Email sign-in is currently unavailable.');
+        limit(req,'email-code-verify',18);
+        const {challenge,code}=await requestBody(req);
+        requireOk(typeof challenge==='string' && /^[A-Za-z0-9_-]{43}$/.test(challenge) &&
+          typeof code==='string' && /^\d{6}$/.test(code),400,'Enter your six-digit code.');
+        const row=db.prepare('SELECT * FROM email_codes WHERE id=? AND expires>? AND attempts<5').get(challenge,Date.now());
+        requireOk(row,400,'This code is invalid or expired. Request another code.');
+        if(!timingSafeEqual(Buffer.from(row.digest,'hex'),codeDigest(challenge,code))) {
+          db.prepare('UPDATE email_codes SET attempts=attempts+1 WHERE id=?').run(challenge);
+          throw new HttpError(400,'This code is invalid or expired. Request another code.');
+        }
+        const accountId=transaction(db,()=>{
+          requireOk(db.prepare('DELETE FROM email_codes WHERE id=?').run(challenge).changes,400,'This code was already used.');
+          const account=db.prepare('SELECT id,role FROM users WHERE email=?').get(row.email);
+          if(row.user_id) {
+            requireOk(account?.id===row.user_id && account.role==='customer',403,'Email sign-in is unavailable for this account.');
+            return account.id;
+          }
+          requireOk(!account,409,'Sign in using your existing account.');
+          const id=randomUUID();
+          db.prepare('INSERT INTO users(id,name,email) VALUES (?,?,?)').run(id,row.email.split('@')[0].slice(0,80),row.email);
+          return id;
+        });
+        login(res,accountId);
+        return json(res,{ok:true});
+      }
+      if (get && route === '/api/oauth/google') {
+        requireOk(google,503,'Google sign-in is not configured.');
+        limit(req,'oauth',12);
+        const state=secret(), verifier=secret();
+        db.prepare('DELETE FROM oauth_attempts WHERE expires<?').run(Date.now());
+        db.prepare('INSERT INTO oauth_attempts VALUES (?,?,?)').run(hash(state),verifier,Date.now()+600000);
+        const plan=field(url.searchParams.get('plan'),32);
+        const purpose=url.searchParams.get('flow') || (plan?'checkout':'account');
+        const next=oauthDestination(purpose,plan);
+        cookie(res,'yasir_oauth',state+'.'+encodeURIComponent(next),600,secure);
+        const consent = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+        consent.search = new URLSearchParams({ client_id:google.id,redirect_uri:google.redirect,scope:'openid email profile',
+          response_type:'code',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),
+          code_challenge_method:'S256',prompt:'select_account' }).toString();
+        const locale=url.searchParams.get('hl');
+        if(['en','de','fr'].includes(locale)) consent.searchParams.set('hl',locale);
+        return redirect(res,consent.href);
+      }
+      if (get && route === '/api/oauth/google/callback') {
+        let destination='/account';
+        try {
+          requireOk(google,503,'Google sign-in is not configured.');
+          const state=field(url.searchParams.get('state'),43),code=field(url.searchParams.get('code'),2048);
+          const [expectedState, next]=cookieOf(req,'yasir_oauth').split('.');
+          requireOk(state.length===43 && state===expectedState,400,'Google sign-in expired.');
+          const attempt = db.prepare('DELETE FROM oauth_attempts WHERE state=? AND expires>? RETURNING verifier').get(hash(state),Date.now());
+          cookie(res,'yasir_oauth','',0,secure);
+          requireOk(attempt,400,'Google sign-in expired.');
+          if(next) {
+            const proposed=new URL(decodeURIComponent(next),base);
+            if(proposed.origin===base.origin) destination=oauthDestination(proposed.pathname.slice(1),proposed.searchParams.get('plan'));
+          }
+          if(url.searchParams.get('error')==='access_denied') return redirect(res,destination+(destination.includes('?')?'&':'?')+'oauth=cancelled');
+          requireOk(code && code.length<=2048,400,'Google sign-in did not complete.');
+          const tokenReply = await googleFetch('https://oauth2.googleapis.com/token',{ method:'POST',signal:AbortSignal.timeout(8000),
+            body:new URLSearchParams({ code, client_id:google.id,client_secret:google.secret,redirect_uri:google.redirect,
+              code_verifier:attempt.verifier,grant_type:'authorization_code' }) });
+          requireOk(tokenReply.ok,400,'Google sign-in could not be verified.');
+          const tokens = await tokenReply.json();
+          requireOk(typeof tokens.access_token==='string' && tokens.access_token.length>0 && tokens.access_token.length<=8192,400,'Google sign-in could not be verified.');
+          const profileReply = await googleFetch('https://openidconnect.googleapis.com/v1/userinfo',{ signal:AbortSignal.timeout(8000),
+            headers:{ Authorization:'Bearer '+tokens.access_token } });
+          requireOk(profileReply.ok,400,'Google sign-in could not be verified.');
+          const profile = await profileReply.json();
+          const email = emailOf(profile.email);
+          requireOk(profile.email_verified === true && email.length<=254 && emailPattern.test(email) &&
+            typeof profile.sub==='string' && profile.sub.length>0 && profile.sub.length<=255,400,'A verified Google email is required.');
+          let account=db.prepare('SELECT id FROM users WHERE google_id=?').get(profile.sub);
+          if (!account) {
+            const id=randomUUID(), name=field(profile.name,80).slice(0,80) || email.split('@')[0].slice(0,80);
+            const created=db.prepare('INSERT OR IGNORE INTO users(id,name,email,google_id) VALUES (?,?,?,?)').run(id,name,email,profile.sub);
+            requireOk(created.changes,409,'This email already uses password sign-in.');
+            account={ id };
+          }
+          login(res,account.id);
+          return redirect(res,destination);
+        } catch (error) {
+          if (!(error instanceof HttpError)) console.error('Google callback:',error.name);
+          return redirect(res,destination+(destination.includes('?')?'&':'?')+'oauth='+(error.status===409?'password-account':'failed'));
+        }
+      }
+      if (get && route === '/api/account') {
+        requireUser(user);
+        return json(res,{ user, trial:trialOf(user), orders:db.prepare(`SELECT id,plan_name,months,amount,connections,status,created_at,paid_at,expires_at,
+          CASE WHEN status='active' AND expires_at>? THEN access_url END AS access_url,
+          CASE WHEN status='active' AND expires_at>? THEN setup_note END AS setup_note,
+          (SELECT code FROM order_discounts WHERE order_id=orders.id) AS coupon,
+          (SELECT country FROM order_regions WHERE order_id=orders.id) AS country
+          FROM orders WHERE user_id=? AND mode='stripe' ORDER BY rowid DESC LIMIT 100`).all(new Date().toISOString(),new Date().toISOString(),user.id) });
+      }
+      if (get && route === '/api/order/confirmation') {
+        requireUser(user);
+        const order=orderOf(field(url.searchParams.get('order'),36));
+        requireOk(order?.user_id===user.id,404,'This order was not found.');
+        return json(res,{order:{id:order.id,plan_id:order.plan_id,status:order.status,plan_name:order.plan_name,months:order.months,amount:order.amount,
+          created_at:order.created_at,paid_at:order.paid_at,expires_at:order.expires_at}});
+      }
+      if (post && route === '/api/account') {
+        requireUser(user);
+        const name=field((await requestBody(req)).name,80);
+        requireOk(name && name.length<=80,400,'Enter a display name.');
+        db.prepare('UPDATE users SET name=? WHERE id=?').run(name,user.id);
+        return json(res,{ ok:true });
+      }
+      if (get && route==='/api/trial') {
+        requireUser(user);
+        return json(res,{ trial:trialOf(user) });
+      }
+      if (post && route==='/api/trial') {
+        requireUser(user);limit(req,'trial',8);
+        const {device,country}=await requestBody(req);
+        requireOk(trialDevices.has(device) && regions.includes(country),400,'Choose a listed device and country.');
+        transaction(db,()=>{
+          requireOk(db.prepare('INSERT OR IGNORE INTO trials(user_id,device,country) VALUES (?,?,?)').run(user.id,device,country).changes,409,'A trial has already been requested for this account.');
+          queueMail(db,'trial-request:'+user.id,user.email,'StreamHarbor TV: Trial request received',
+            'We’ve received your trial request. Check the request status at '+new URL('/trial',base).href+'.');
+        });
+        return json(res,{ trial:trialOf(user) },201);
+      }
+      if (post && route === '/api/checkout/quote') {
+        limit(req,'quote',60);
+        const { code, subtotal, discount, total } = quote(await requestBody(req));
+        return json(res,{ code, subtotal, discount, total });
+      }
+      if(post && route==='/api/invoices/request') {
+        requireUser(user);
+        limit(req,'invoice',8);
+        const settings=storeSettings();
+        requireOk(settings.whatsappEnabled && settings.whatsappNumber && settings.invoiceEnabled,503,'Invoice requests are unavailable.');
+        const body=await requestBody(req);
+        requireOk(regions.includes(body.country),400,'Choose a listed country.');
+        const {plan,code,total}=quote(body);
+        requireOk(body.expectedTotal===total,409,'The price changed. Review your total before requesting an invoice.');
+        const invoice=transaction(db,()=>{
+          const existing=db.prepare(`SELECT id FROM invoice_requests WHERE user_id=? AND plan_id=? AND months=? AND
+            connections=? AND country=? AND coupon=? AND amount=? AND status IN ('requested','contacted') ORDER BY rowid DESC LIMIT 1`)
+            .get(user.id,plan.id,plan.months,plan.connections,body.country,code,total);
+          if(existing) return existing.id;
+          const count=db.prepare("SELECT count(*) AS total FROM invoice_requests WHERE user_id=? AND status IN ('requested','contacted')").get(user.id).total;
+          requireOk(count<5,409,'You already have several open requests. Contact support about a previous request first.');
+          const id='INV-'+randomUUID().slice(0,13).replace('-','').toUpperCase();
+          db.prepare(`INSERT INTO invoice_requests(id,user_id,plan_id,plan_name,months,connections,country,coupon,amount)
+            VALUES (?,?,?,?,?,?,?,?,?)`).run(id,user.id,plan.id,plan.name,plan.months,plan.connections,body.country,code,total);
+          return id;
+        });
+        return json(res,{id:invoice,whatsapp:settings.whatsappNumber,total},201);
+      }
+      if (post && route === '/api/checkout') {
+        requireUser(user);
+        limit(req,'checkout',15);
+        requireOk(stripe,503,'Online payments are currently unavailable.');
+        const body = await requestBody(req);
+        requireOk(regions.includes(body.country),400,'Choose a listed country.');
+        requireOk(body.acceptedTerms===true,400,'Confirm the store policies before continuing.');
+        const { plan, code, subtotal, discount, total } = quote(body);
+        requireOk(body.expectedTotal===total,409,'The price changed. Review the updated total before paying.');
+        const id=randomUUID();
+        transaction(db,()=>{
+          db.prepare("INSERT INTO orders(id,user_id,plan_id,plan_name,months,amount,connections,mode) VALUES (?,?,?,?,?,?,?,'stripe')")
+            .run(id,user.id,plan.id,plan.name,plan.months,total,plan.connections);
+          if(discount) db.prepare('INSERT INTO order_discounts(order_id,code,subtotal,discount) VALUES (?,?,?,?)').run(id,code,subtotal,discount);
+          db.prepare('INSERT INTO order_regions(order_id,country) VALUES (?,?)').run(id,body.country);
+        });
+        try {
+          const checkout = await stripe.checkout.sessions.create({ mode:'payment',customer_email:user.email,metadata:{ orderId:id },
+            line_items:[{ quantity:1,price_data:{ currency:'eur',unit_amount:total,product_data:{ name:'StreamHarbor TV · '+plan.name+' pass',
+              ...(code ? {description:'Coupon '+code+' applied.'} : {}) } } }],
+            success_url:new URL('/order-confirmation?order='+encodeURIComponent(id),base).href,
+            cancel_url:new URL('/checkout?plan='+encodeURIComponent(plan.id),base).href }, { idempotencyKey:id });
+          db.prepare('UPDATE orders SET payment_ref=? WHERE id=?').run(checkout.id,id);
+          return json(res,{ url:checkout.url, orderId:id });
+        } catch(error) {
+          markFailed(orderOf(id));
+          console.error('Stripe checkout:',error.code || error.name);
+          throw new HttpError(502,'Payment provider unavailable. Please try again.');
+        }
+      }
+      if (get && route === '/api/chat/unread') return json(res,{ unread:unread(chatIdentity(req,user)) });
+      if (post && route === '/api/chat/read') {
+        const identity=chatIdentity(req,user);
+        const {seen}=await requestBody(req);
+        requireOk(Number.isSafeInteger(seen) && seen>0,400,'Invalid message reference.');
+        if(identity) {
+          const latest=db.prepare(`SELECT max(id) AS id FROM messages WHERE ${identity.column}=? AND id<=?`).get(identity.key,seen).id;
+          if(latest) db.prepare(`INSERT INTO chat_reads(subject,seen) VALUES (?,?) ON CONFLICT(subject) DO UPDATE SET seen=max(seen,excluded.seen)`).run(identity.subject,latest);
+        }
+        return json(res,{ unread:unread(identity) });
+      }
+      if (route === '/api/chat' && (get || post)) {
+        const guestToken=cookieOf(req,'yasir_chat');
+        const guest = !user && (guestToken || (post ? secret() : ''));
+        if (!user && guest && !guestToken) cookie(res,'yasir_chat',guest,sessionLife,secure);
+        if (post) {
+          limit(req,'chat',24);
+          const { message: rawMessage, language }=await requestBody(req);
+          const message = field(rawMessage,1000);
+          requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
+          transaction(db,()=>{
+            const key=user?.id || hash(guest), column=user?'user_id':'guest_id';
+            const lastReply=db.prepare(`SELECT m.name,a.topic FROM messages m LEFT JOIN assistant_answers a ON a.message_id=m.id
+              WHERE m.${column}=? AND m.sender='staff' ORDER BY m.id DESC LIMIT 1`).get(key);
+            const add=db.prepare('INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,?,?,?)');
+            const target=[user?.id || null,guest ? key : null];
+            add.run(...target,'visitor',message,user?.name || 'Guest');
+            if(storeSettings().autoAnswers) {
+              const answer=answerSupport(message,language);
+              if(lastReply?.name!=='StreamHarbor Assistant' || answer.topic!==(lastReply.topic || 'received')) {
+                const reply=add.run(...target,'staff',answer.body,'StreamHarbor Assistant');
+                db.prepare('INSERT INTO assistant_answers(message_id,topic,href,label) VALUES (?,?,?,?)')
+                  .run(reply.lastInsertRowid,answer.topic,answer.href,answer.label);
+              }
+            }
+          });
+        }
+        const records = user || guest ? db.prepare(`SELECT m.id,m.sender,m.body,m.name,m.created_at,a.topic,a.href,a.label
+          FROM messages m LEFT JOIN assistant_answers a ON a.message_id=m.id WHERE m.${user?'user_id':'guest_id'}=?
+          ORDER BY m.id DESC LIMIT 100`).all(user?.id || hash(guest)).reverse() : [];
+        const subject=chatIdentity(req,user)?.key;
+        return json(res,{ messages:records, staffTyping:Boolean(subject && typingExpiry.get(subject)>Date.now()) });
+      }
+      if (get && route === '/api/admin') {
+        requireStaff(user);
+        const owner=user.role==='owner';
+        const stats = db.prepare(`SELECT (SELECT count(*) FROM users WHERE role='customer') AS customers,
+          count(CASE WHEN status='paid' THEN 1 END) AS waiting,
+          count(CASE WHEN status='active' AND expires_at>? THEN 1 END) AS active,
+          coalesce(sum(CASE WHEN status IN ('paid','active') AND mode='stripe' THEN amount ELSE 0 END),0) AS collected
+          FROM orders WHERE mode='stripe'`).get(new Date().toISOString());
+        const pendingTrials=db.prepare("SELECT count(*) AS total FROM trials WHERE status='pending'").get().total;
+        const openInvoices=db.prepare("SELECT count(*) AS total FROM invoice_requests WHERE status='requested'").get().total;
+        const openChats=db.prepare(`SELECT count(*) AS total FROM messages m
+          WHERE m.sender='visitor' AND m.id IN (SELECT max(id) FROM messages
+          WHERE name!='StreamHarbor Assistant' OR sender='visitor' GROUP BY coalesce(user_id,guest_id))`).get().total;
+        const orderActivity=db.prepare(`SELECT substr(created_at,1,10) AS day,count(*) AS total FROM orders
+          WHERE mode='stripe' AND created_at >= datetime('now','start of day','-13 days') GROUP BY day ORDER BY day`).all();
+        return json(res,{ stats, user, overview:{ pendingTrials,openChats,openInvoices,orderActivity },
+          settings:owner?storeSettings():null,
+          emailUsage:owner?{...budget.status(),configured:Boolean(smtp)}:null,
+          invoices:db.prepare(`SELECT i.*,u.name,u.email FROM invoice_requests i JOIN users u ON u.id=i.user_id
+            ORDER BY i.rowid DESC LIMIT 100`).all(),
+          orders:db.prepare(`SELECT orders.id,orders.plan_name,orders.months,orders.amount,orders.status,orders.created_at,
+            orders.expires_at,users.email,users.name,order_discounts.code AS coupon FROM orders JOIN users ON users.id=orders.user_id
+            LEFT JOIN order_discounts ON order_discounts.order_id=orders.id WHERE orders.mode='stripe' ORDER BY orders.rowid DESC LIMIT 100`).all(),
+          threads:db.prepare(`SELECT coalesce(m.user_id,m.guest_id) AS id, m.body, m.created_at, m.sender,
+            coalesce(u.name,'Guest') AS name, u.email FROM messages m LEFT JOIN users u ON u.id=m.user_id
+            WHERE m.id IN (SELECT max(id) FROM messages WHERE name!='StreamHarbor Assistant' OR sender='visitor'
+              GROUP BY coalesce(user_id,guest_id)) ORDER BY m.id DESC LIMIT 100`).all(),
+          plans:owner ? db.prepare('SELECT * FROM plans ORDER BY months').all() : [],
+          coupons:owner ? db.prepare(`SELECT coupons.*, (SELECT count(*) FROM order_discounts d JOIN orders o ON o.id=d.order_id
+            WHERE d.code=coupons.code AND o.status IN ('paid','active','refunded')) AS redeemed FROM coupons ORDER BY rowid DESC LIMIT 200`).all() : [],
+          users:owner ? db.prepare('SELECT id,name,email,role,created_at FROM users ORDER BY rowid DESC LIMIT 100').all() : [],
+          trials:db.prepare(`SELECT trials.user_id,trials.status,trials.device,trials.country,trials.expires_at,trials.created_at,users.name,users.email
+            FROM trials JOIN users ON users.id=trials.user_id ORDER BY trials.rowid DESC LIMIT 100`).all(),
+          audit:owner ? db.prepare('SELECT actor,action,subject,created_at FROM audit ORDER BY id DESC LIMIT 100').all() : [],
+          mail:owner ? db.prepare(`SELECT recipient,subject,status,attempts,created_at FROM mail WHERE NOT EXISTS
+            (SELECT 1 FROM orders WHERE orders.mode!='stripe' AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)
+            ORDER BY id DESC LIMIT 100`).all() : [] });
+      }
+      if (route === '/api/admin/chat' && (get || post)) {
+        requireStaff(user);
+        const thread=field(url.searchParams.get('thread'),64);
+        const target=db.prepare('SELECT user_id,guest_id FROM messages WHERE user_id=? OR guest_id=? LIMIT 1').get(thread,thread);
+        requireOk(target,404,'Conversation not found.');
+        if (post) {
+          const body=await requestBody(req);
+          if(body.typing===true) {
+            limit(req,'staff-typing',60);
+            const now=Date.now();
+            for(const [key,expiry] of typingExpiry) if(expiry<=now) typingExpiry.delete(key);
+            typingExpiry.set(thread,now+6500);
+            return json(res,{ok:true});
+          }
+          const message=field(body.message,1000);
+          requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
+          db.prepare("INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,'staff',?,?)").run(target.user_id,target.guest_id,message,'StreamHarbor Support');
+          typingExpiry.delete(thread);
+        }
+        return json(res,{ messages:db.prepare('SELECT id,sender,body,name,created_at FROM messages WHERE user_id=? OR guest_id=? ORDER BY id DESC LIMIT 100')
+          .all(thread,thread).reverse() });
+      }
+      if (post && route === '/api/admin/activate') {
+        requireStaff(user);
+        const body=await requestBody(req);
+        const order=orderOf(field(body.id,36));
+        requireOk(order?.status==='paid',409,'Only paid orders can be activated.');
+        const note=field(body.note,1000),access=field(body.access,500);
+        requireOk(note.length<=1000 && access.length<=500 && (note || access),400,'Enter device setup instructions or an access link.');
+        if (access) {
+          let link; try { link=new URL(access); } catch { throw new HttpError(400,'Use a valid HTTPS access link.'); }
+          requireOk(link.protocol==='https:' && !link.username && !link.password,400,'Use an HTTPS access link without embedded credentials.');
+        }
+        const expires=expirationFrom(order.months);
+        transaction(db,()=>{
+          db.prepare("UPDATE orders SET status='active',expires_at=?,access_url=?,setup_note=? WHERE id=? AND status='paid'")
+            .run(expires,access || null,note || null,order.id);
+          audit(user,'order.activated',order.id);
+          queueMail(db,'active:'+order.id,userOf(order.user_id).email,'StreamHarbor TV: Your pass is active',
+            'View your device setup instructions at '+new URL('/account',base).href+'. Your access expires on '+expires.slice(0,10)+'.');
+        });
+        return json(res,{ ok:true });
+      }
+      if (post && route === '/api/admin/trial') {
+        requireStaff(user);
+        const body=await requestBody(req);
+        const id=field(body.id,36), action=body.action, note=field(body.note,1500);
+        requireOk(id && ['active','declined'].includes(action) && note.length<=1500 &&
+          (action==='declined' || note),400,'Enter setup instructions to activate this trial.');
+        const expires=action==='active'?new Date(Date.now()+86400_000).toISOString():null;
+        transaction(db,()=>{
+          requireOk(db.prepare("UPDATE trials SET status=?,note=?,expires_at=? WHERE user_id=? AND status='pending'").run(action,note || null,expires,id).changes,409,'This trial was already reviewed.');
+          audit(user,'trial.'+action,id);
+          queueMail(db,'trial-decision:'+id,userOf(id).email,action==='active'?'StreamHarbor TV: Your trial is ready':'StreamHarbor TV: Trial request update',
+            'Check your trial status and any instructions at '+new URL('/trial',base).href+'.');
+        });
+        return json(res,{ ok:true });
+      }
+      if (post && route === '/api/admin/refund') {
+        requireOwner(user);
+        const order=orderOf(field((await requestBody(req)).id,36));
+        requireOk(order && ['paid','active'].includes(order.status),409,'This order cannot be refunded.');
+        if (order.mode==='stripe') {
+          requireOk(stripe && order.payment_ref,503,'Stripe is not available.');
+          const refund=await stripe.refunds.create({ payment_intent:order.payment_ref },{ idempotencyKey:'refund-'+order.id });
+          requireOk(refund.status==='succeeded',409,'Stripe has not confirmed the refund. Check the Stripe Dashboard.');
+        }
+        transaction(db,()=>{
+          if (!db.prepare("UPDATE orders SET status='refunded',access_url=NULL,setup_note=NULL WHERE id=? AND status IN ('paid','active')").run(order.id).changes) return;
+          audit(user,'order.refunded',order.id);
+          queueMail(db,'refund:'+order.id,userOf(order.user_id).email,'StreamHarbor TV: Order refunded','Your order '+order.id+' was refunded.');
+        });
+        return json(res,{ ok:true });
+      }
+      if (post && route === '/api/admin/plan') {
+        requireOwner(user);
+        const { id,name,months,amount,connections,enabled }=await requestBody(req);
+        requireOk((id===null || typeof id==='string') && typeof name==='string' && name.trim() && name.length<=40 &&
+          Number.isInteger(months) && months>=1 && months<=60 &&
+          Number.isInteger(amount) && amount>=100 && amount<=100000 && Number.isInteger(connections) && connections>=1 && connections<=10 &&
+          typeof enabled==='boolean',400,'Name, valid amount and 1–10 devices are required.');
+        transaction(db,()=>{
+          const other=db.prepare('SELECT id FROM plans WHERE months=?').get(months);
+          requireOk(!other || other.id===id,409,'There is already a plan for this duration.');
+          if(id===null) {
+            const planId='pass-'+randomUUID().slice(0,13).replace('-','');
+            db.prepare('INSERT INTO plans(id,name,months,amount,connections,enabled) VALUES (?,?,?,?,?,?)')
+              .run(planId,name.trim(),months,amount,connections,Number(enabled));
+            audit(user,'plan.created',planId);
+          } else {
+            requireOk(db.prepare('UPDATE plans SET name=?,months=?,amount=?,connections=?,enabled=? WHERE id=?')
+              .run(name.trim(),months,amount,connections,Number(enabled),id).changes,404,'Plan not found.');
+            audit(user,'plan.updated',id);
+          }
+        });
+        return json(res,{ ok:true });
+      }
+      if(post && route==='/api/admin/settings') {
+        requireOwner(user);
+        const {whatsappNumber,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail}=await requestBody(req);
+        const phone=normalizePhone(whatsappNumber), email=emailOf(supportEmail);
+        requireOk((phone ? phonePattern.test(phone) : whatsappEnabled===false) &&
+          [whatsappEnabled,invoiceEnabled,autoAnswers].every(value=>typeof value==='boolean') &&
+          (!email || (email.length<=254 && /^[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email))),
+          400,'Enter a valid international WhatsApp number and optional support email.');
+        transaction(db,()=>{
+          const save=db.prepare('INSERT INTO store_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+          for(const [key,value] of Object.entries({whatsappNumber:phone,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail:email})) save.run(key,String(value));
+          audit(user,'settings.updated','support');
+        });
+        return json(res,{settings:storeSettings()});
+      }
+      if(post && route==='/api/admin/invoice') {
+        requireStaff(user);
+        const {id,status, note}=await requestBody(req);
+        const memo=field(note,1000);
+        requireOk(typeof id==='string' && /^INV-[0-9A-F]{12}$/.test(id) && ['requested','contacted','closed'].includes(status) &&
+          memo.length<=1000,400,'Invalid invoice update.');
+        transaction(db,()=>{
+          requireOk(db.prepare('UPDATE invoice_requests SET status=?,staff_note=? WHERE id=?').run(status,memo,id).changes,404,'Invoice request not found.');
+          audit(user,'invoice.'+status,id);
+        });
+        return json(res,{ok:true});
+      }
+      if (post && route === '/api/admin/coupon') {
+        requireOwner(user);
+        const body=await requestBody(req);
+        const code=couponCode(body.code);
+        const date=field(body.expiry,10);
+        const expires=date?new Date(date+'T00:00:00.000Z'):null;
+        requireOk(validCode(code) && Number.isInteger(body.percent) && body.percent>=1 && body.percent<=90 &&
+          typeof body.enabled==='boolean' && (!date || (/^\d{4}-\d{2}-\d{2}$/.test(date) &&
+            Number.isFinite(expires.valueOf()) && expires.toISOString().slice(0,10)===date)),400,'Enter a 3–32 character coupon code, a 1–90% discount and a valid expiry date.');
+        if(expires) expires.setUTCDate(expires.getUTCDate()+1);
+        transaction(db,()=>{
+          db.prepare(`INSERT INTO coupons(code,percent,expires_at,enabled) VALUES (?,?,?,?)
+            ON CONFLICT(code) DO UPDATE SET percent=excluded.percent,expires_at=excluded.expires_at,enabled=excluded.enabled`)
+            .run(code,body.percent,expires?.toISOString() || null,Number(body.enabled));
+          audit(user,'coupon.saved',code);
+        });
+        return json(res,{ ok:true });
+      }
+      if (post && route === '/api/admin/role') {
+        requireOwner(user);
+        const { id,role }=await requestBody(req);
+        requireOk(typeof id==='string' && ['support','customer'].includes(role),400,'Invalid role.');
+        transaction(db,()=>{
+          requireOk(db.prepare("UPDATE users SET role=? WHERE id=? AND role!='owner'").run(role,id).changes,404,'Eligible account not found.');
+          audit(user,'role.'+role,id);
+        });
+        return json(res,{ ok:true });
+      }
+      throw new HttpError(404,'Page not found.');
+    } catch (error) {
+      if (res.headersSent || res.destroyed) return;
+      if (!(error instanceof HttpError)) console.error(req.method,req.url?.split('?')[0],error.message);
+      json(res,{ error:error instanceof HttpError ? error.message : 'The request could not be completed.' },error.status || 500);
+    }
+  });
+  server.on('close',()=>{ if (mailWorker) clearInterval(mailWorker); db.close(); });
+  return server;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const host=process.env.HOST || '127.0.0.1';
+  const app=await createApp();
+  const port=Number(process.env.PORT || 3000);
+  app.listen(port,host,()=>console.log('StreamHarbor TV listening on '+(process.env.APP_URL || 'http://'+host+':'+port)));
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>app.close());
+}

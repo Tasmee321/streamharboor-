@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+!.env.example
+/data/
+/.playwright-mcp/
+*.sqlite*
+*.pem
+*.key

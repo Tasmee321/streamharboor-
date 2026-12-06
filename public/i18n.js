@@ -1,0 +1,325 @@
+const en = {
+  navPlans:'Plans',navExperience:'Experience',navSetup:'Device setup',navHelp:'Help',signIn:'Sign in',getPass:'Get a pass',myAccount:'My account',
+  heroKicker:'THE NEXT SIGNAL IN TV',heroTitle:'A better view',heroTitle2:'of everything.',
+  heroCopy:'Live TV, sport and stories from around the world. One flexible pass for the screens you already love.',
+  explore:'Explore plans',how:'See how it works',noContract:'No long-term contract',secure:'Secure checkout',worksOn:'MADE FOR YOUR SCREENS',
+  pricingTitle:'Your TV. Your terms.',pricingCopy:'Choose how long you want to watch. You pay once, and nothing renews automatically.',
+  pricingFoot:'One upfront price in EUR. Check your device compatibility before buying.',loading:'Loading plans…',unavailable:'Plans could not be loaded. Refresh the page to try again.',
+  experienceTitle:'Find your kind of night.',experienceCopy:'From a match with friends to a late-night watchlist, your next good screen moment starts here.',
+  sportsLabel:'LIVE SPORT',sportsTitle:'The big game.',filmLabel:'FILM & SERIES',filmTitle:'One more episode.',
+  worldLabel:'INTERNATIONAL TV',worldTitle:'A little closer to home.',availability:'Programming, resolution and device support vary by package and region.',
+  setupTitle:'From sign-up to screen.',setupCopy:'Keep the hardware you already use. Your account walks you from payment to setup.',
+  step1Title:'Pick a pass',step1:'Choose a duration and sign in to check out.',step2Title:'Check your account',step2:'Track your order and get notified when setup is ready.',
+  step3Title:'Connect your screen',step3:'Follow the activation instructions for your compatible device.',
+  guideSmart:'Check your TV model and region’s app store for a player your provider supports. Once your pass is active, follow the setup instructions in your account.',
+  guideFire:'Check the Amazon Appstore on your Fire TV for a player supported by your provider. Start it and follow the setup instructions from your account.',
+  guideMobile:'Use your device’s official app store to install a compatible player. Use the setup instructions shown on your active order to connect it.',
+  guideDesktop:'Use a provider-supported desktop player. Open the setup guide in your account first to check which connection format it expects.',
+  faqTitle:'Good to know.',faqCopy:'Need a hand? Send us a message.',chat:'Chat with support',send:'Send',chatEmpty:'Hi! Send your question here and our team will reply in this conversation.',
+  faq1q:'Do passes renew automatically?',faq1a:'No. A pass is a one-time purchase. When it expires, choose another pass to continue.',
+  faq2q:'How long does activation take?',faq2a:'Your customer account shows when payment is received and when your pass is ready. Activation timing depends on the package.',
+  faq3q:'Can I watch on more than one screen?',faq3a:'You can use compatible devices. The number of simultaneous streams is shown on each pass.',
+  faq4q:'Where do I see my order?',faq4a:'Sign in using the account you used at checkout. Your order status and setup instructions are visible there.',
+  monthly:'Monthly',quarterly:'Quarterly',halfyear:'Half-year',annual:'Annual',month:'month',months:'months',stream:'simultaneous stream',streams:'simultaneous streams',
+  once:'One-time payment',guide:'Device setup guidance',choose:'Choose pass',lowRate:'Lowest monthly rate',noPlans:'No passes are available right now.',message:'Write your message…',
+  checkout:'Checkout',continue:'Continue to payment',email:'Email',password:'Password',displayName:'Display name',createAccount:'Create an account',
+  signOut:'Sign out',orders:'Your orders',setup:'Setup instructions',expires:'Expires',home:'Back to store',settings:'Profile',save:'Save',support:'Support',
+};
+const de = {
+  navPlans:'Tarife',navExperience:'Erlebnis',navSetup:'Geräte einrichten',navHelp:'Hilfe',signIn:'Anmelden',getPass:'Pass holen',myAccount:'Mein Konto',
+  heroKicker:'FERNSEHEN AUF EINER NEUEN FREQUENZ',heroTitle:'Die beste Sicht',heroTitle2:'auf alles.',
+  heroCopy:'Live-TV, Sport und Geschichten aus aller Welt. Ein flexibler Pass für Ihre Lieblingsgeräte.',
+  explore:'Tarife entdecken',how:'So funktioniert’s',noContract:'Keine Vertragsbindung',secure:'Sicherer Checkout',worksOn:'FÜR IHRE BILDSCHIRME',
+  pricingTitle:'Ihr TV. Ihre Wahl.',pricingCopy:'Wählen Sie Ihre Laufzeit. Sie zahlen einmal; nichts verlängert sich automatisch.',
+  pricingFoot:'Einmalzahlung in EUR. Prüfen Sie vor dem Kauf, ob Ihr Gerät kompatibel ist.',loading:'Tarife werden geladen…',unavailable:'Tarife konnten nicht geladen werden. Bitte aktualisieren Sie die Seite.',
+  experienceTitle:'Ihr Abend, Ihr Programm.',experienceCopy:'Vom Spiel mit Freunden bis zum Serienabend: Hier beginnt Ihr nächstes TV-Erlebnis.',
+  sportsLabel:'LIVE-SPORT',sportsTitle:'Das große Spiel.',filmLabel:'FILM & SERIEN',filmTitle:'Noch eine Folge.',
+  worldLabel:'INTERNATIONALES TV',worldTitle:'Ein Stück Heimat.',availability:'Programm, Auflösung und Geräteunterstützung variieren je nach Paket und Region.',
+  setupTitle:'Vom Konto zum Bildschirm.',setupCopy:'Nutzen Sie Ihre vorhandenen Geräte. Ihr Konto führt Sie von der Zahlung bis zur Einrichtung.',
+  step1Title:'Pass wählen',step1:'Laufzeit wählen und zur Kasse anmelden.',step2Title:'Konto prüfen',step2:'Verfolgen Sie die Bestellung und erhalten Sie eine Nachricht, sobald die Einrichtung verfügbar ist.',
+  step3Title:'Gerät verbinden',step3:'Folgen Sie den Aktivierungshinweisen für Ihr kompatibles Gerät.',
+  guideSmart:'Suchen Sie im App-Store Ihres Fernsehers nach einem vom Anbieter unterstützten Player. Folgen Sie nach der Aktivierung den Hinweisen im Konto.',
+  guideFire:'Suchen Sie im Amazon Appstore Ihres Fire TV nach einem unterstützten Player. Starten Sie ihn und folgen Sie den Hinweisen in Ihrem Konto.',
+  guideMobile:'Installieren Sie einen kompatiblen Player aus dem offiziellen App-Store. Folgen Sie den Hinweisen Ihrer aktiven Bestellung.',
+  guideDesktop:'Nutzen Sie einen vom Anbieter unterstützten Player. Prüfen Sie zuerst die Anleitung im Konto für das passende Verbindungsformat.',
+  faqTitle:'Gut zu wissen.',faqCopy:'Brauchen Sie Hilfe? Schreiben Sie uns.',chat:'Mit Support chatten',send:'Senden',chatEmpty:'Hallo! Schreiben Sie uns Ihre Frage. Unser Team antwortet hier im Chat.',
+  faq1q:'Verlängern sich Pässe automatisch?',faq1a:'Nein. Der Pass ist ein einmaliger Kauf. Nach Ablauf können Sie einen neuen Pass wählen.',
+  faq2q:'Wie lange dauert die Aktivierung?',faq2a:'In Ihrem Konto sehen Sie Zahlung und Aktivierung. Die Aktivierungszeit hängt vom Paket ab.',
+  faq3q:'Kann ich auf mehreren Geräten schauen?',faq3a:'Sie können kompatible Geräte nutzen. Jeder Pass zeigt die Zahl gleichzeitiger Streams an.',
+  faq4q:'Wo sehe ich meine Bestellung?',faq4a:'Melden Sie sich mit dem Kaufkonto an. Dort sehen Sie den Bestellstatus und die Einrichtungshinweise.',
+  monthly:'Monatlich',quarterly:'Vierteljährlich',halfyear:'Halbjährlich',annual:'Jährlich',month:'Monat',months:'Monate',stream:'gleichzeitiger Stream',streams:'gleichzeitige Streams',
+  once:'Einmalzahlung',guide:'Einrichtungshilfe',choose:'Pass wählen',lowRate:'Niedrigster Monatspreis',noPlans:'Derzeit sind keine Pässe verfügbar.',message:'Nachricht schreiben…',
+  checkout:'Kasse',continue:'Weiter zur Zahlung',email:'E-Mail',password:'Passwort',displayName:'Anzeigename',createAccount:'Konto erstellen',
+  signOut:'Abmelden',orders:'Ihre Bestellungen',setup:'Einrichtungshinweise',expires:'Läuft ab',home:'Zum Shop',settings:'Profil',save:'Speichern',support:'Support',
+};
+const fr = {
+  navPlans:'Offres',navExperience:'Expérience',navSetup:'Installation',navHelp:'Aide',signIn:'Connexion',getPass:'Choisir un pass',myAccount:'Mon compte',
+  heroKicker:'LA TÉLÉ SUR UNE NOUVELLE FRÉQUENCE',heroTitle:'Une autre vue',heroTitle2:'sur le monde.',
+  heroCopy:'Télé en direct, sport et histoires du monde entier. Un pass flexible pour vos écrans préférés.',
+  explore:'Voir les offres',how:'Comment ça marche',noContract:'Sans engagement',secure:'Paiement sécurisé',worksOn:'POUR TOUS VOS ÉCRANS',
+  pricingTitle:'Votre télé. Votre choix.',pricingCopy:'Choisissez la durée. Vous payez une fois, sans renouvellement automatique.',
+  pricingFoot:'Un seul paiement en euros. Vérifiez la compatibilité de votre appareil avant l’achat.',loading:'Chargement des offres…',unavailable:'Impossible de charger les offres. Actualisez la page pour réessayer.',
+  experienceTitle:'La soirée qui vous ressemble.',experienceCopy:'Du match entre amis à la série du soir, votre prochain bon moment commence ici.',
+  sportsLabel:'SPORT EN DIRECT',sportsTitle:'Le grand match.',filmLabel:'FILMS ET SÉRIES',filmTitle:'Encore un épisode.',
+  worldLabel:'TÉLÉ INTERNATIONALE',worldTitle:'Un peu comme chez soi.',availability:'Les programmes, la résolution et la compatibilité varient selon l’offre et la région.',
+  setupTitle:'De votre compte à l’écran.',setupCopy:'Gardez vos appareils. Votre compte vous guide du paiement à l’installation.',
+  step1Title:'Choisir un pass',step1:'Choisissez une durée et connectez-vous pour payer.',step2Title:'Consulter votre compte',step2:'Suivez votre commande et recevez une notification lorsque l’installation est prête.',
+  step3Title:'Connecter votre écran',step3:'Suivez les instructions d’activation pour votre appareil compatible.',
+  guideSmart:'Cherchez un lecteur pris en charge dans la boutique de votre téléviseur. Après activation, suivez les instructions de votre compte.',
+  guideFire:'Cherchez un lecteur compatible dans l’Amazon Appstore de votre Fire TV. Ouvrez-le et suivez les instructions de votre compte.',
+  guideMobile:'Installez un lecteur compatible depuis la boutique officielle de votre appareil et suivez les instructions de votre commande active.',
+  guideDesktop:'Utilisez un lecteur de bureau pris en charge. Vérifiez dans votre compte le format de connexion requis avant de commencer.',
+  faqTitle:'Bon à savoir.',faqCopy:'Besoin d’aide ? Envoyez-nous un message.',chat:'Contacter le support',send:'Envoyer',chatEmpty:'Bonjour ! Posez votre question. Notre équipe vous répondra ici.',
+  faq1q:'Les pass se renouvellent-ils automatiquement ?',faq1a:'Non. Le pass est un achat unique. Achetez un autre pass à l’expiration pour continuer.',
+  faq2q:'Combien de temps prend l’activation ?',faq2a:'Votre compte affiche le paiement et l’activation. Le délai dépend de l’offre.',
+  faq3q:'Puis-je regarder sur plusieurs écrans ?',faq3a:'Vous pouvez utiliser des appareils compatibles. Chaque pass indique le nombre de flux simultanés.',
+  faq4q:'Où trouver ma commande ?',faq4a:'Connectez-vous avec le compte utilisé à l’achat pour voir le statut et les instructions.',
+  monthly:'Mensuel',quarterly:'Trimestriel',halfyear:'Semestriel',annual:'Annuel',month:'mois',months:'mois',stream:'flux simultané',streams:'flux simultanés',
+  once:'Paiement unique',guide:'Guide d’installation',choose:'Choisir le pass',lowRate:'Tarif mensuel le plus bas',noPlans:'Aucun pass disponible pour le moment.',message:'Écrivez votre message…',
+  checkout:'Paiement',continue:'Passer au paiement',email:'E-mail',password:'Mot de passe',displayName:'Nom affiché',createAccount:'Créer un compte',
+  signOut:'Déconnexion',orders:'Vos commandes',setup:'Instructions d’installation',expires:'Expire le',home:'Retour à la boutique',settings:'Profil',save:'Enregistrer',support:'Assistance',
+};
+Object.assign(en, {
+  featureSport:'Live sport',sportLine1:'Big nights.',sportLine2:'Bigger screens.',
+  sportHero:'The atmosphere of match day, the comfort of home. Explore flexible TV passes for the screens you already own.',
+  featureFilm:'Film & series',filmLine1:'Press play.',filmLine2:'Stay in tonight.',
+  filmHero:'Make room for movie nights and stories worth coming back to. Explore what’s available in your region.',
+  featureWorld:'International TV',worldLine1:'Go further.',worldLine2:'Feel closer.',
+  worldHero:'Find entertainment from beyond your usual lineup. Ask our team about programming in your language and region.',
+  featureTV:'Live TV',tvLine1:'What’s on.',tvLine2:'Right now.',tvHero:'Browse the kind of live entertainment you enjoy, from current affairs to everyday favorites.',
+  featureDocs:'Documentaries',docsLine1:'Stay curious.',docsLine2:'Go exploring.',docsHero:'Natural worlds, real stories and fresh perspectives. Ask about documentary programming in your region.',
+  featureCulture:'Culture & events',cultureLine1:'Front-row energy.',cultureLine2:'At home.',cultureHero:'Find music and cultural programming that fits your evening. Lineups vary by region.',
+  whatToWatch:'What you can watch',railTitle:'Find your next favorite.',previous:'Previous feature',next:'Next feature',featuredCategories:'Featured categories',
+  totalPrice:'Total price',monthlyRate:'Monthly equivalent',upfront:'upfront',priceDisplay:'Price display',compare:'Compare passes',
+  passLength:'Pass length',screenCount:'Simultaneous screens',renews:'Automatic renewal',no:'No',features:'Features',
+  savings:'{percent}% less than monthly passes',devicePick:'Choose your device',getSetupHelp:'Ask about compatibility',
+  faq5q:'Is the catalog the same everywhere?',faq5a:'No. Programming and availability depend on your region and pass. Ask support about specific categories before buying.',
+  finalTitle:'The remote is yours.',liveChat:'Live chat',openChat:'Open live chat',closeChat:'Close live chat',
+});
+Object.assign(de, {
+  featureSport:'Live-Sport',sportLine1:'Große Abende.',sportLine2:'Große Bilder.',
+  sportHero:'Stadionatmosphäre, ganz bequem zu Hause. Entdecken Sie flexible TV-Pässe für Ihre Geräte.',
+  featureFilm:'Film & Serien',filmLine1:'Film ab.',filmLine2:'Heute zu Hause.',
+  filmHero:'Machen Sie Platz für Filmabende und Geschichten, die im Kopf bleiben. Entdecken Sie das Angebot in Ihrer Region.',
+  featureWorld:'Internationales TV',worldLine1:'Weiter reisen.',worldLine2:'Näher dran.',
+  worldHero:'Entdecken Sie Unterhaltung jenseits Ihres gewohnten Programms. Fragen Sie uns nach Angeboten in Ihrer Sprache und Region.',
+  featureTV:'Live-TV',tvLine1:'Was läuft.',tvLine2:'Genau jetzt.',tvHero:'Entdecken Sie Live-Unterhaltung, vom aktuellen Geschehen bis zum Lieblingsprogramm.',
+  featureDocs:'Dokumentationen',docsLine1:'Neugierig bleiben.',docsLine2:'Neues entdecken.',docsHero:'Natur, echte Geschichten und neue Perspektiven. Fragen Sie nach Dokumentationen in Ihrer Region.',
+  featureCulture:'Kultur & Events',cultureLine1:'Erste Reihe.',cultureLine2:'Zu Hause.',cultureHero:'Entdecken Sie Musik- und Kulturprogramme für Ihren Abend. Das Angebot variiert nach Region.',
+  whatToWatch:'Programm entdecken',railTitle:'Entdecken Sie neue Favoriten.',previous:'Vorheriges Thema',next:'Nächstes Thema',featuredCategories:'Empfohlene Kategorien',
+  totalPrice:'Gesamtpreis',monthlyRate:'Monatsäquivalent',upfront:'im Voraus',priceDisplay:'Preisanzeige',compare:'Pässe vergleichen',
+  passLength:'Laufzeit',screenCount:'Gleichzeitige Streams',renews:'Automatische Verlängerung',no:'Nein',features:'Leistungen',
+  savings:'{percent}% günstiger als Monatspässe',devicePick:'Gerät auswählen',getSetupHelp:'Kompatibilität erfragen',
+  faq5q:'Ist das Angebot überall gleich?',faq5a:'Nein. Programm und Verfügbarkeit hängen von Ihrer Region und Ihrem Pass ab. Fragen Sie vor dem Kauf beim Support nach.',
+  finalTitle:'Sie haben die Fernbedienung.',liveChat:'Live-Chat',openChat:'Live-Chat öffnen',closeChat:'Live-Chat schließen',
+});
+Object.assign(fr, {
+  featureSport:'Sport en direct',sportLine1:'Grands soirs.',sportLine2:'Grands écrans.',
+  sportHero:'L’ambiance du stade, le confort de chez vous. Découvrez des pass flexibles pour vos écrans.',
+  featureFilm:'Films et séries',filmLine1:'On lance ?',filmLine2:'Ce soir, on reste.',
+  filmHero:'Place aux soirées cinéma et aux histoires à retrouver. Découvrez les offres disponibles dans votre région.',
+  featureWorld:'Télé internationale',worldLine1:'Allez plus loin.',worldLine2:'Restez proche.',
+  worldHero:'Découvrez des programmes au-delà de vos habitudes. Demandez-nous les offres dans votre langue et votre région.',
+  featureTV:'Télé en direct',tvLine1:'À l’antenne.',tvLine2:'En ce moment.',tvHero:'Explorez les programmes en direct, de l’actualité aux émissions que vous aimez.',
+  featureDocs:'Documentaires',docsLine1:'Restez curieux.',docsLine2:'Explorez le monde.',docsHero:'Nature, histoires vraies et nouveaux points de vue. Demandez les documentaires disponibles dans votre région.',
+  featureCulture:'Culture et événements',cultureLine1:'Au premier rang.',cultureLine2:'Chez vous.',cultureHero:'Découvrez la musique et les programmes culturels pour votre soirée. L’offre varie selon la région.',
+  whatToWatch:'Voir les programmes',railTitle:'Trouvez votre prochain favori.',previous:'Rubrique précédente',next:'Rubrique suivante',featuredCategories:'Catégories à la une',
+  totalPrice:'Prix total',monthlyRate:'Équivalent mensuel',upfront:'à régler',priceDisplay:'Affichage des prix',compare:'Comparer les pass',
+  passLength:'Durée',screenCount:'Flux simultanés',renews:'Renouvellement automatique',no:'Non',features:'Caractéristiques',
+  savings:'{percent} % de moins que les pass mensuels',devicePick:'Choisissez votre appareil',getSetupHelp:'Vérifier la compatibilité',
+  faq5q:'Le catalogue est-il identique partout ?',faq5a:'Non. Les programmes et leur disponibilité dépendent de votre région et de votre pass. Contactez le support avant l’achat.',
+  finalTitle:'À vous la télécommande.',liveChat:'Chat en direct',openChat:'Ouvrir le chat',closeChat:'Fermer le chat',
+});
+Object.assign(en,{
+  language:'Language',viewPlan:'View pass',closePlan:'Close plan details',continueCheckout:'Continue to checkout',
+  couponAtCheckout:'Coupon codes can be applied at checkout',couponCode:'Coupon code',enterCoupon:'Enter code',applyCoupon:'Apply',removeCoupon:'Remove',couponApplied:'Coupon applied:',
+  checkoutIntro:'Choose your pass, apply a coupon and review the total.',selectPass:'Choose your pass',checkoutAccount:'Your account',
+  subtotal:'Subtotal',discount:'Discount',dueToday:'Due today',orderSummary:'Order summary',noAutoRenew:'One-time payment. No automatic renewal.',
+  signInToPay:'Sign in to continue',paymentUnavailable:'Online payments are currently unavailable.',needHelp:'Need help? Chat with support',
+});
+Object.assign(de,{
+  language:'Sprache',viewPlan:'Pass ansehen',closePlan:'Passdetails schließen',continueCheckout:'Zur Kasse',
+  couponAtCheckout:'Gutscheincodes können an der Kasse eingegeben werden',couponCode:'Gutscheincode',enterCoupon:'Code eingeben',applyCoupon:'Einlösen',removeCoupon:'Entfernen',couponApplied:'Gutschein eingelöst:',
+  checkoutIntro:'Wählen Sie Ihren Pass, lösen Sie einen Gutschein ein und prüfen Sie den Gesamtbetrag.',selectPass:'Pass auswählen',checkoutAccount:'Ihr Konto',
+  subtotal:'Zwischensumme',discount:'Rabatt',dueToday:'Heute fällig',orderSummary:'Bestellübersicht',noAutoRenew:'Einmalzahlung. Keine automatische Verlängerung.',
+  signInToPay:'Zum Fortfahren anmelden',paymentUnavailable:'Online-Zahlungen sind derzeit nicht verfügbar.',needHelp:'Fragen? Chatten Sie mit dem Support',
+});
+Object.assign(fr,{
+  language:'Langue',viewPlan:'Voir le pass',closePlan:'Fermer les détails du pass',continueCheckout:'Continuer vers le paiement',
+  couponAtCheckout:'Vous pouvez utiliser un code promo au paiement',couponCode:'Code promo',enterCoupon:'Saisir le code',applyCoupon:'Appliquer',removeCoupon:'Retirer',couponApplied:'Code appliqué :',
+  checkoutIntro:'Choisissez votre pass, appliquez un code promo et vérifiez le total.',selectPass:'Choisissez votre pass',checkoutAccount:'Votre compte',
+  subtotal:'Sous-total',discount:'Remise',dueToday:'À payer aujourd’hui',orderSummary:'Récapitulatif',noAutoRenew:'Paiement unique. Aucun renouvellement automatique.',
+  signInToPay:'Connectez-vous pour continuer',paymentUnavailable:'Les paiements en ligne sont actuellement indisponibles.',needHelp:'Besoin d’aide ? Contactez le support',
+});
+Object.assign(en,{
+  regionLineup:'Countries & lineup',channels:'channels',country:'Country',countryPick:'Choose your country',regionVerify:'Ask support to confirm your local lineup and device before buying.',
+  lineupCategories:'Explore categories',helpGuides:'Setup guides',terms:'Terms of service',privacy:'Privacy policy',refundPolicy:'Refund policy',
+  tryFirst:'Try it on your own screen.',trialTeaser:'Request a 24-hour trial. No card needed. Starts after staff activation.',requestTrial:'Request free trial',freeTrial:'Free trial',
+  trialStatus:'Trial status',trialPending:'Your request is with our support team. Check back here for activation and setup instructions.',
+  unreadMessages:'unread replies',quickAnswers:'How can we help?',activationShort:'Get activated',androidSetup:'Set up Android',renewalShort:'Renew a pass',
+  guideAndroid:'Install the compatible player listed on your order from Google Play. Open the app, select the source type in your setup instructions, and enter the details from your account.',
+  welcomeScreen:'Your next great watch starts here.',authBenefits:'Track your passes, find setup instructions and talk to support in one place.',
+  approxPrice:'Approx.',payableEUR:'charged in EUR',
+});
+Object.assign(de,{
+  regionLineup:'Länder & Programm',channels:'Sender',country:'Land',countryPick:'Land auswählen',regionVerify:'Lassen Sie Ihr Programm und Gerät vor dem Kauf vom Support bestätigen.',
+  lineupCategories:'Kategorien entdecken',helpGuides:'Einrichtungsanleitungen',terms:'Nutzungsbedingungen',privacy:'Datenschutz',refundPolicy:'Erstattungsrichtlinie',
+  tryFirst:'Auf Ihrem Gerät ausprobieren.',trialTeaser:'24-Stunden-Test anfragen. Keine Karte nötig. Start nach Freischaltung.',requestTrial:'Kostenlosen Test anfragen',freeTrial:'Kostenloser Test',
+  trialStatus:'Teststatus',trialPending:'Das Support-Team prüft Ihre Anfrage. Hier erscheinen Freischaltung und Hinweise.',
+  unreadMessages:'ungelesene Antworten',quickAnswers:'Wie können wir helfen?',activationShort:'Aktivierung',androidSetup:'Android einrichten',renewalShort:'Pass erneuern',
+  guideAndroid:'Installieren Sie den unterstützten Player aus Google Play. Öffnen Sie die App und geben Sie nach der Anleitung im Konto die vorgesehenen Zugangsdaten ein.',
+  welcomeScreen:'Ihr nächster TV-Abend beginnt hier.',authBenefits:'Verwalten Sie Pässe, finden Sie die Einrichtung und erreichen Sie den Support.',
+  approxPrice:'Ca.',payableEUR:'Abrechnung in EUR',
+});
+Object.assign(fr,{
+  regionLineup:'Pays et programmes',channels:'chaînes',country:'Pays',countryPick:'Choisissez votre pays',regionVerify:'Demandez au support de confirmer le programme local et votre appareil avant l’achat.',
+  lineupCategories:'Explorer les catégories',helpGuides:'Guides d’installation',terms:'Conditions d’utilisation',privacy:'Confidentialité',refundPolicy:'Politique de remboursement',
+  tryFirst:'Essayez sur votre propre écran.',trialTeaser:'Demandez un essai de 24 heures, sans carte. Il commence après activation.',requestTrial:'Demander un essai gratuit',freeTrial:'Essai gratuit',
+  trialStatus:'Statut de l’essai',trialPending:'Le support examine votre demande. Retrouvez ici l’activation et les instructions.',
+  unreadMessages:'réponses non lues',quickAnswers:'Comment vous aider ?',activationShort:'Activer mon pass',androidSetup:'Configurer Android',renewalShort:'Renouveler un pass',
+  guideAndroid:'Installez le lecteur recommandé sur Google Play. Ouvrez-le, choisissez le type de source et utilisez les informations de votre compte.',
+  welcomeScreen:'Votre prochaine soirée commence ici.',authBenefits:'Retrouvez vos pass, vos instructions d’installation et l’assistance au même endroit.',
+  approxPrice:'Environ',payableEUR:'facturé en EUR',
+});
+Object.assign(en,{newSupportReply:'Support sent you a reply.',dismiss:'Dismiss',showPassword:'Show',hidePassword:'Hide',agreePolicies:'I agree to the purchase terms, refund policy and privacy policy.'});
+Object.assign(de,{newSupportReply:'Der Support hat geantwortet.',dismiss:'Schließen',showPassword:'Anzeigen',hidePassword:'Verbergen',agreePolicies:'Ich akzeptiere die Kaufbedingungen, die Erstattungsrichtlinie und den Datenschutz.'});
+Object.assign(fr,{newSupportReply:'L’assistance vous a répondu.',dismiss:'Fermer',showPassword:'Afficher',hidePassword:'Masquer',agreePolicies:'J’accepte les conditions d’achat, la politique de remboursement et la confidentialité.'});
+Object.assign(en,{
+  languageAuto:'Automatic',googleContinue:'Continue with Google',googleDisabled:'Google sign-in is not enabled yet. You can continue with email.',
+  googleFailed:'Google sign-in did not complete. Try again.',googleCancelled:'Google sign-in was cancelled.',googlePassword:'This address already uses password sign-in. Sign in with your password.',
+  passMinimum:'Use at least 12 characters.',emailCode:'Email code',mailDisabled:'Email codes are not available right now.',sendCode:'Send code',
+  nextCode:'If the request was eligible, a six-digit code was sent. It is valid for 10 minutes.',codeLabel:'Six-digit code',verifyCode:'Verify and continue',changeEmail:'Change email or request another code',
+  optionalPassword:'Existing password (only for password accounts)',orWithEmail:'or continue with email',cart:'Cart',addCart:'Add pass to cart',replaceCart:'Replace pass in cart',
+  cartEmpty:'Your cart is empty.',removePass:'Remove pass',cartDescription:'Review your selected pass before checkout. Each checkout is for one pass.',
+  browsePlans:'Browse plans',devicesPage:'Compatible devices',faqPage:'Frequently asked questions',howPage:'How it works',aboutPage:'About StreamHarbor TV',contactPage:'Contact support',
+  searchFaq:'Search questions',noFaqResults:'No matching questions. Try a different search or contact support.',
+  orderConfirmation:'Order confirmation',checkingPayment:'Waiting for payment confirmation.',orderConfirmed:'Your order is confirmed.',checkAccount:'See activation in your account',
+});
+Object.assign(de,{
+  languageAuto:'Automatisch',googleContinue:'Weiter mit Google',googleDisabled:'Die Google-Anmeldung ist noch nicht verfügbar. Nutzen Sie Ihre E-Mail-Adresse.',
+  googleFailed:'Die Google-Anmeldung ist fehlgeschlagen. Versuchen Sie es erneut.',googleCancelled:'Die Google-Anmeldung wurde abgebrochen.',googlePassword:'Für diese Adresse ist bereits ein Passwort eingerichtet. Melden Sie sich damit an.',
+  passMinimum:'Verwenden Sie mindestens 12 Zeichen.',emailCode:'E-Mail-Code',mailDisabled:'E-Mail-Codes sind derzeit nicht verfügbar.',sendCode:'Code anfordern',
+  nextCode:'Wenn die Anfrage möglich war, wurde ein sechsstelliger Code gesendet. Er gilt 10 Minuten.',codeLabel:'Sechsstelliger Code',verifyCode:'Prüfen und weiter',changeEmail:'E-Mail ändern oder neuen Code anfordern',
+  optionalPassword:'Bestehendes Passwort (nur bei Passwort-Konten)',orWithEmail:'oder weiter mit E-Mail',cart:'Warenkorb',addCart:'Pass in den Warenkorb',replaceCart:'Pass im Warenkorb ersetzen',
+  cartEmpty:'Ihr Warenkorb ist leer.',removePass:'Pass entfernen',cartDescription:'Prüfen Sie Ihren Pass vor dem Kauf. Pro Bestellung ist ein Pass möglich.',
+  browsePlans:'Pässe ansehen',devicesPage:'Kompatible Geräte',faqPage:'Häufig gestellte Fragen',howPage:'So funktioniert’s',aboutPage:'Über StreamHarbor TV',contactPage:'Support kontaktieren',
+  searchFaq:'Fragen suchen',noFaqResults:'Keine passenden Fragen. Ändern Sie die Suche oder kontaktieren Sie den Support.',
+  orderConfirmation:'Bestellbestätigung',checkingPayment:'Die Zahlungsbestätigung steht noch aus.',orderConfirmed:'Ihre Bestellung wurde bestätigt.',checkAccount:'Freischaltung im Konto prüfen',
+});
+Object.assign(fr,{
+  languageAuto:'Automatique',googleContinue:'Continuer avec Google',googleDisabled:'La connexion Google n’est pas encore disponible. Continuez avec votre e-mail.',
+  googleFailed:'La connexion Google a échoué. Réessayez.',googleCancelled:'La connexion Google a été annulée.',googlePassword:'Cette adresse utilise déjà un mot de passe. Connectez-vous avec celui-ci.',
+  passMinimum:'Utilisez au moins 12 caractères.',emailCode:'Code par e-mail',mailDisabled:'Les codes par e-mail sont indisponibles pour le moment.',sendCode:'Envoyer le code',
+  nextCode:'Si la demande était éligible, un code à six chiffres a été envoyé. Il est valide 10 minutes.',codeLabel:'Code à six chiffres',verifyCode:'Vérifier et continuer',changeEmail:'Changer d’adresse ou demander un autre code',
+  optionalPassword:'Mot de passe existant (comptes avec mot de passe uniquement)',orWithEmail:'ou continuer par e-mail',cart:'Panier',addCart:'Ajouter le pass au panier',replaceCart:'Remplacer le pass dans le panier',
+  cartEmpty:'Votre panier est vide.',removePass:'Retirer le pass',cartDescription:'Vérifiez votre pass avant de payer. Une commande correspond à un pass.',
+  browsePlans:'Voir les pass',devicesPage:'Appareils compatibles',faqPage:'Questions fréquentes',howPage:'Comment ça marche',aboutPage:'À propos de StreamHarbor TV',contactPage:'Contacter le support',
+  searchFaq:'Rechercher une question',noFaqResults:'Aucun résultat. Essayez une autre recherche ou contactez le support.',
+  orderConfirmation:'Confirmation de commande',checkingPayment:'En attente de la confirmation du paiement.',orderConfirmed:'Votre commande est confirmée.',checkAccount:'Vérifier l’activation dans votre compte',
+});
+Object.assign(en,{whatsapp:'Open WhatsApp',waInvoice:'Talk to the billing team',waInvoiceHelp:'Request an invoice for this pass or discuss payment with our team. No payment is taken here.',waRequest:'Prepare an invoice request',waPrepared:'Request ready. Open WhatsApp to send it:',waDraft:'Hi StreamHarbor TV, I’d like to discuss an invoice for this pass.',waRef:'Request reference',waGreeting:'Hi StreamHarbor TV, I need help.',waContactHelp:'Use WhatsApp to discuss your pass, invoice or device setup.'});
+Object.assign(de,{whatsapp:'WhatsApp öffnen',waInvoice:'Mit dem Abrechnungsteam sprechen',waInvoiceHelp:'Fordern Sie eine Rechnung für diesen Pass an oder besprechen Sie die Zahlung. Hier wird nichts abgebucht.',waRequest:'Rechnungsanfrage vorbereiten',waPrepared:'Anfrage bereit. Öffnen Sie WhatsApp zum Senden:',waDraft:'Hallo StreamHarbor TV, ich habe eine Frage zur Rechnung für diesen Pass.',waRef:'Anfragenummer',waGreeting:'Hallo StreamHarbor TV, ich brauche Hilfe.',waContactHelp:'Fragen zu Pass, Rechnung oder Einrichtung können Sie per WhatsApp stellen.'});
+Object.assign(fr,{whatsapp:'Ouvrir WhatsApp',waInvoice:'Contacter l’équipe de facturation',waInvoiceHelp:'Demandez une facture ou discutez du paiement. Vous ne serez pas débité ici.',waRequest:'Préparer une demande de facture',waPrepared:'Demande prête. Ouvrez WhatsApp pour l’envoyer :',waDraft:'Bonjour StreamHarbor TV, je souhaite discuter de la facture de ce pass.',waRef:'Référence de la demande',waGreeting:'Bonjour StreamHarbor TV, j’ai besoin d’aide.',waContactHelp:'Discutez de votre pass, de votre facture ou de l’installation sur WhatsApp.'});
+Object.assign(en,{chatHistory:'Conversation',chatWelcome:'Choose a topic, or ask anything below.',chatPerson:'Talk to the team',chatPersonDraft:'I’d like to talk to a person, please.'});
+Object.assign(de,{chatHistory:'Gespräch',chatWelcome:'Wählen Sie ein Thema oder schreiben Sie Ihre Frage.',chatPerson:'Mit dem Team sprechen',chatPersonDraft:'Ich möchte mit einem Menschen sprechen.'});
+Object.assign(fr,{chatHistory:'Conversation',chatWelcome:'Choisissez un sujet ou posez votre question ci-dessous.',chatPerson:'Parler à l’équipe',chatPersonDraft:'Je voudrais parler à une personne.'});
+Object.assign(en,{teamTyping:'Support is typing…'});
+Object.assign(de,{teamTyping:'Der Support schreibt…'});
+Object.assign(fr,{teamTyping:'L’assistance écrit…'});
+const catalog = { en, de, fr };
+const browserLocales = navigator.languages?.length ? navigator.languages : [navigator.language];
+const browserLanguage=browserLocales.map(value=>value?.split('-')[0]).find(value=>Object.hasOwn(catalog,value)) || 'en';
+let language=Object.hasOwn(catalog, localStorage.getItem('streamharbor-lang')) ? localStorage.getItem('streamharbor-lang') : browserLanguage;
+export function preferredCountry(regions) {
+  const saved=localStorage.getItem('streamharbor-country');
+  if(regions.includes(saved)) return saved;
+  for(const locale of browserLocales) {
+    try { const guess=new Intl.Locale(locale).region; if(regions.includes(guess)) return guess; } catch { /* Skip invalid browser locale. */ }
+  }
+  return '';
+}
+export async function regionRate(country) {
+  if(!country) return null;
+  try { return await api('/api/region/price?country='+encodeURIComponent(country)); }
+  catch { return null; }
+}
+export function estimate(amount,quote) {
+  if(!quote?.rate || quote.currency==='EUR') return '';
+  return new Intl.NumberFormat(language,{style:'currency',currency:quote.currency,currencyDisplay:'code'}).format(amount/100*quote.rate);
+}
+export const t = (key) => catalog[language][key] ?? en[key] ?? key;
+let syncLanguageMenu=()=>{};
+function enhanceLanguageMenu() {
+  const select=document.querySelector('#language');
+  const wrapper=select?.closest('.language-picker');
+  if(!wrapper) return;
+  const menu=document.createElement('details');
+  menu.className='language-menu';
+  const summary=document.createElement('summary');
+  summary.className='language-trigger';
+  const globe=wrapper.querySelector('svg');
+  if(globe) summary.append(globe);
+  const chosen=document.createElement('span'), code=document.createElement('span');
+  chosen.className='language-selected';code.className='language-code';summary.append(chosen,code);
+  const options=document.createElement('div'), heading=document.createElement('p');
+  options.className='language-options';heading.className='eyebrow';options.append(heading);
+  const rows=[...select.options].map(option=>{
+    const button=document.createElement('button');
+    button.type='button';
+    const badge=document.createElement('span'), text=document.createElement('span');
+    badge.className='language-mark';badge.textContent=option.value==='auto'?'A':option.value.toUpperCase();
+    if(option.lang) text.lang=option.lang;button.append(badge,text);
+    button.onclick=()=>{
+      select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));menu.open=false;summary.focus();
+    };
+    options.append(button);
+    return {option,button,text};
+  });
+  summary.addEventListener('keydown',event=>{
+    if(event.key==='ArrowDown'){event.preventDefault();menu.open=true;rows[0]?.button.focus();}
+  });
+  menu.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&menu.open){event.preventDefault();menu.open=false;summary.focus();}
+  });
+  document.addEventListener('pointerdown',event=>{if(menu.open&&!menu.contains(event.target)) menu.open=false;});
+  wrapper.replaceWith(menu);select.hidden=true;menu.append(summary,options,select);
+  syncLanguageMenu=()=>{
+    const native=rows.find(row=>row.option.value===language)?.option.textContent || language;
+    chosen.textContent=native;code.textContent=language.toUpperCase();heading.textContent=t('language');
+    summary.setAttribute('aria-label',t('language')+': '+native);
+    const pref=languagePreference();
+    for(const {option,button,text} of rows){
+      text.textContent=option.textContent;button.setAttribute('aria-pressed',String(pref===option.value));
+    }
+  };
+  syncLanguageMenu();
+}
+export const translate = () => {
+  document.documentElement.lang=language;
+  for (const element of document.querySelectorAll('[data-t]')) element.textContent=t(element.dataset.t);
+  for (const element of document.querySelectorAll('[data-label]')) element.setAttribute('aria-label',t(element.dataset.label));
+  syncLanguageMenu();
+};
+export const toMoney = (amount) => new Intl.NumberFormat(language,{style:'currency',currency:'EUR'}).format(amount/100);
+export const setLanguage = (value) => {
+  if (value==='auto') {
+    localStorage.removeItem('streamharbor-lang');language=browserLanguage;translate();
+  } else if (Object.hasOwn(catalog,value)) {
+    language=value;
+    localStorage.setItem('streamharbor-lang',value);
+    translate();
+  }
+};
+export const currentLanguage = () => language;
+export const languagePreference = () => Object.hasOwn(catalog,localStorage.getItem('streamharbor-lang')) ? currentLanguage() : 'auto';
+enhanceLanguageMenu();
+export const duration = (months) => months+' '+t(months===1?'month':'months');
+export const streams = (connections) => connections+' '+t(connections===1?'stream':'streams');
+export const planName = (plan) => en[plan.id]===plan.name ? t(plan.id) : plan.name;
+export const safe = (value) => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+export async function api(path,body) {
+  const response=await fetch(path,body===undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const decoded=await response.json();
+  if (!response.ok) throw new Error(decoded.error || 'Try again in a moment.');
+  return decoded;
+}
