@@ -6,26 +6,27 @@ import { join } from 'node:path';
 import { deploymentDatabase, deploymentOrigin } from '../src/deployment.js';
 import { createApp } from '../src/server.js';
 
-test('Render uses its HTTPS origin and requires an existing absolute data mount',async()=>{
-  const directory=await mkdtemp(join(tmpdir(),'streamharbor-render-'));
+test('production requires an explicit HTTPS origin and persistent storage',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'streamharbor-hosting-'));
   try {
-    const env={RENDER:'true',RENDER_EXTERNAL_URL:'https://streamharbor-tv.onrender.com',APP_DATA_DIR:directory};
-    assert.equal(deploymentOrigin(env).origin,env.RENDER_EXTERNAL_URL);
+    const env={NODE_ENV:'production',APP_URL:'https://streamharbortv.com',APP_DATA_DIR:directory};
+    assert.equal(deploymentOrigin(env).origin,env.APP_URL);
     assert.equal(deploymentOrigin({...env,APP_URL:'https://shop.example.test'}).origin,'https://shop.example.test');
     assert.equal(deploymentDatabase(env,'unused'),join(directory,'yasir.sqlite'));
     assert.throws(()=>deploymentOrigin({...env,APP_URL:'http://shop.example.test'}),/HTTPS/);
-    assert.throws(()=>deploymentOrigin({RENDER:'true'}),/RENDER_EXTERNAL_URL/);
+    assert.throws(()=>deploymentOrigin({NODE_ENV:'production'}),/APP_URL/);
+    assert.throws(()=>deploymentDatabase({APP_URL:env.APP_URL},'unused'),/persistent disk/);
     assert.throws(()=>deploymentDatabase({...env,APP_DATA_DIR:join(directory,'missing')},'unused'),/persistent disk/);
     assert.throws(()=>deploymentDatabase({...env,APP_DATA_DIR:'relative'},'unused'),/persistent disk/);
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
 
-test('Render restart keeps the owner and plan edits after deleting the bootstrap password',async()=>{
+test('a production restart keeps the owner and plan edits after deleting the bootstrap password',async()=>{
   const directory=await mkdtemp(join(tmpdir(),'streamharbor-persistence-'));
   let server, local;
-  const origin='https://streamharbor-tv.onrender.com';
-  const env={RENDER:'true',RENDER_EXTERNAL_URL:origin,APP_DATA_DIR:directory,OWNER_EMAIL:'owner@example.test'};
-  const password='test-only-render-password';
+  const origin='https://streamharbortv.com';
+  const env={NODE_ENV:'production',APP_URL:origin,APP_DATA_DIR:directory,OWNER_EMAIL:'owner@example.test'};
+  const password='test-only-hosting-password';
   async function start(vars) {
     server=await createApp({env:vars,workers:false});
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

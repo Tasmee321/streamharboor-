@@ -13,7 +13,7 @@ Use a local, ignored `.env` file copied from `.env.example`. Do not put secrets 
 
 ## Brevo Free — up to 300 emails/day
 
-**Render Free:** Verify your sender in Brevo, create an API key under **SMTP & API → API Keys**, then add `BREVO_API_KEY` and `MAIL_FROM` to Render **Environment**. Leave `SMTP_URL` unset. The app sends transactional mail over HTTPS, not SMTP. Follow the [Render checklist](RENDER.md).
+**Hostinger:** Verify your sender in Brevo, create an API key under **SMTP & API → API Keys**, then add `BREVO_API_KEY` and `MAIL_FROM` to Hostinger's **Environment variables**. Leave `SMTP_URL` unset when using the HTTPS API. Follow the [Hostinger checklist](HOSTINGER.md).
 
 **Local or SMTP-enabled hosting:** You can also use the HTTPS API with the same two variables, or configure SMTP as below.
 

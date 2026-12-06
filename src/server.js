@@ -5,7 +5,7 @@ import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from '
 import { openStore, transaction, expirationFrom, tursoSettings } from './store.js';
 import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget } from './services.js';
 import { answerSupport } from './support.js';
-import { deploymentOrigin, deploymentDatabase, isRender, loopback } from './deployment.js';
+import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
 
 const publicRoot = new URL('../public/', import.meta.url);
 const databasePath = fileURLToPath(new URL('../data/yasir.sqlite', import.meta.url));
@@ -81,7 +81,7 @@ async function requestBody(req, raw = false) {
 
 export async function createApp({ env = process.env, path, workers = true, stripeClient, googleFetch = fetch, mailClient } = {}) {
   const base = deploymentOrigin(env);
-  const local = !isRender(env) && loopback(base.hostname);
+  const local = !isProduction(env) && loopback(base.hostname);
   const secure = base.protocol === 'https:';
   const regions=[...new Set((env.REGIONS || 'DE,IE,GB,US,CA,FR,PK,AE').split(',').map(value=>value.trim().toUpperCase()).filter(value=>/^[A-Z]{2}$/.test(value)))].slice(0,40);
   const channelCount=Number(env.VERIFIED_CHANNEL_COUNT || 0);
@@ -96,7 +96,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const defaultNumber=normalizePhone(env.WHATSAPP_NUMBER ?? '447352922395');
   if(defaultNumber && !phonePattern.test(defaultNumber)) throw new Error('WHATSAPP_NUMBER must be an international number.');
   const cloud = path===undefined ? tursoSettings(env) : null;
-  const db = await openStore(cloud ? undefined : path ?? deploymentDatabase(env,databasePath),cloud);
+  const db = await openStore(cloud ? undefined : path ?? deploymentDatabase(env,databasePath,base),cloud);
   const budget=createMailBudget(db,dailyLimit);
   async function storeSettings() {
     const stored=Object.fromEntries((await db.prepare('SELECT key,value FROM store_settings').all()).map(row=>[row.key,row.value]));
@@ -767,7 +767,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const host=process.env.HOST || (isRender(process.env)?'0.0.0.0':'127.0.0.1');
+  const host=process.env.HOST || (isProduction(process.env)?'0.0.0.0':'127.0.0.1');
   const origin=deploymentOrigin(process.env);
   const app=await createApp();
   const port=Number(process.env.PORT || 3000);

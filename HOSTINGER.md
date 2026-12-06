@@ -1,0 +1,30 @@
+# Deploy StreamHarbor TV on Hostinger
+
+Connect the claimed domain `streamharbortv.com` to the Node.js web app in hPanel. Use the root domain as the canonical HTTPS origin.
+
+## Import and run
+
+1. Choose **Import your Git repository** and connect GitHub. Select [Tasmee321/streamharboor-](https://github.com/Tasmee321/streamharboor-), branch `main`.
+2. Use Node.js **24.x** and npm. If asked for the project directory, use the repository root. If asked for a framework, choose **Other** or **Custom Node.js**, if offered. This project serves HTML, CSS and JavaScript directly from Node and does not produce a separate frontend build.
+3. Use `npm ci` for dependency installation, if the wizard provides that field. The start command is `npm start`; if it asks for an entry file instead, use `src/server.js`. Keep the port assigned by the host.
+4. Add the required environment variables below, then deploy. When TLS is active, check [the health endpoint](https://streamharbortv.com/api/health) for `{"up":true}` and sign in at [Admin](https://streamharbortv.com/admin).
+
+| Required environment variable | Value |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `HOST` | `0.0.0.0` |
+| `APP_URL` | `https://streamharbortv.com` |
+| `TURSO_DATABASE_URL` | Your Turso database URL |
+| `TURSO_AUTH_TOKEN` | A read/write token for that database |
+| `OWNER_EMAIL` | The owner account email |
+| `OWNER_PASSWORD` | A strong 12–128 character password when creating the owner for the first time |
+
+Use the same Turso database if you want to retain its orders, accounts and settings. If the owner already exists in that database, use its existing password; the bootstrap setting does not reset it. Remove `OWNER_PASSWORD` from hosting settings after confirming the initial login. Keep all credentials in the hosting panel rather than committing them to GitHub.
+
+## Optional integrations
+
+- **Google:** Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Register `https://streamharbortv.com/api/oauth/google/callback` under **Authorized redirect URIs** in Google Auth Platform.
+- **Brevo:** Set `BREVO_API_KEY` and a verified sender as `MAIL_FROM`. Email uses HTTPS. The application defaults to a shared limit of 300 send attempts per rolling 24 hours.
+- **Stripe:** Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. Register `https://streamharbortv.com/api/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, and `checkout.session.expired`. Test the integration before accepting live payments.
+
+If using a temporary or `www` address instead, use that exact HTTPS origin consistently in `APP_URL`, Google and Stripe.

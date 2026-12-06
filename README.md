@@ -15,9 +15,9 @@ Open [Storefront](http://127.0.0.1:3000/), [My account](http://127.0.0.1:3000/ac
 
 Without Stripe credentials the storefront, account, price review, coupon entry, and support work locally, but checkout does not accept payment. Real paid orders require a verified Stripe webhook.
 
-## Deploy on Render
+## Deploy on Hostinger
 
-The [Render Blueprint](render.yaml) runs one Render Free web service and uses an external Turso SQLite database. Follow the [Render deployment checklist](RENDER.md) for database credentials, first deploy and backups. Free Render supports email via `BREVO_API_KEY` (HTTPS), not SMTP.
+Import the GitHub repository as a Node.js web app on Hostinger. Follow the [Hostinger deployment checklist](HOSTINGER.md) for build settings, Turso storage, and the Google, Brevo and Stripe environment variables.
 
 ### Set up an owner account
 
