@@ -3,7 +3,7 @@ services:
     name: streamharbor-tv
     runtime: node
     branch: main
-    plan: starter
+    plan: free
     region: frankfurt
     autoDeployTrigger: "off"
     buildCommand: npm ci && npm run check && npm test
@@ -12,15 +12,13 @@ services:
     envVars:
       - key: HOST
         value: "0.0.0.0"
-      - key: APP_DATA_DIR
-        value: /var/data
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
       - key: OWNER_EMAIL
         sync: false
       - key: OWNER_PASSWORD
         sync: false
       - key: SMTP_DAILY_LIMIT
         value: "300"
-    disk:
-      name: streamharbor-data
-      mountPath: /var/data
-      sizeGB: 1

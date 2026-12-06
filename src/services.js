@@ -39,14 +39,31 @@ export async function passwordMatches(password, encoded) {
   const actual = await derive(password, salt || 'invalid-user-password', 64);
   return timingSafeEqual(expected, actual) && Boolean(encoded);
 }
+export function brevoMailer(apiKey, sender, send=fetch) {
+  const value=sender.trim();
+  const address=value.match(/^(.*?)<([^<>]+)>$/);
+  const from={name:address?.[1].trim() || 'StreamHarbor TV',email:address?.[2].trim() || value};
+  if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from.email)) throw new Error('MAIL_FROM must contain a valid Brevo-verified email address.');
+  async function request(path,body) {
+    const result=await send('https://api.brevo.com/v3/'+path,{method:body?'POST':'GET',
+      headers:{'api-key':apiKey,accept:'application/json',...(body?{'content-type':'application/json'}:{})},
+      body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(10000)});
+    if(!result.ok) throw Object.assign(new Error('Brevo API request failed.'),{code:'BREVO_HTTP_'+result.status});
+  }
+  return {
+    verify:()=>request('account'),
+    sendMail:({to,subject,text})=>request('smtp/email',{sender:from,to:[{email:to}],subject,textContent:text}),
+  };
+}
 
 export function integrations(env, base) {
   if (Boolean(env.STRIPE_SECRET_KEY) !== Boolean(env.STRIPE_WEBHOOK_SECRET)) {
     throw new Error('Configure both Stripe secrets, or neither.');
   }
-  if (env.SMTP_URL && !env.MAIL_FROM) throw new Error('MAIL_FROM is required with SMTP_URL.');
+  if (env.SMTP_URL && env.BREVO_API_KEY) throw new Error('Choose either BREVO_API_KEY or SMTP_URL, not both.');
+  if ((env.SMTP_URL || env.BREVO_API_KEY) && !env.MAIL_FROM) throw new Error('MAIL_FROM is required for email delivery.');
   const stripe = env.STRIPE_SECRET_KEY ? new Stripe(env.STRIPE_SECRET_KEY, { maxNetworkRetries: 1 }) : null;
-  let smtp=null;
+  let smtp=env.BREVO_API_KEY ? brevoMailer(env.BREVO_API_KEY,env.MAIL_FROM) : null;
   if(env.SMTP_URL) {
     const url=new URL(env.SMTP_URL);
     if(!['smtp:','smtps:'].includes(url.protocol) || !url.hostname || !url.username || !url.password) {
@@ -67,62 +84,68 @@ export function integrations(env, base) {
   return { stripe, smtp, google };
 }
 
-export function queueMail(db, key, to, subject, body) {
-  db.prepare('INSERT OR IGNORE INTO mail(message_key,recipient,subject,body) VALUES (?,?,?,?)').run(key, to, subject, body);
+export async function queueMail(db, key, to, subject, body) {
+  await db.prepare('INSERT OR IGNORE INTO mail(message_key,recipient,subject,body) VALUES (?,?,?,?)').run(key, to, subject, body);
 }
 export function createMailBudget(db, limit) {
   const usage=db.prepare('SELECT count(*) AS used FROM mail_attempts WHERE started>?');
   const span=24*60*60*1000;
   return {
-    status(now=Date.now()) { return {limit,used:usage.get(now-span).used}; },
-    reserve(now=Date.now()) {
-      return transaction(db,()=>{
+    async status(now=Date.now()) { return {limit,used:(await usage.get(now-span)).used}; },
+    async reserve(now=Date.now()) {
+      return (await transaction(db,async ()=>{
         const since=now-span;
-        db.prepare('DELETE FROM mail_attempts WHERE started<=?').run(since);
-        if(usage.get(since).used>=limit) return false;
-        db.prepare('INSERT INTO mail_attempts(started) VALUES (?)').run(now);
+        await db.prepare('DELETE FROM mail_attempts WHERE started<=?').run(since);
+        if((await usage.get(since)).used>=limit) return false;
+        await db.prepare('INSERT INTO mail_attempts(started) VALUES (?)').run(now);
         return true;
-      });
+      }));
     },
   };
 }
 
 export function startMailWorker(db, smtp, from, base, budget) {
-  let busy = false;
+  let running=null, stopping=false;
   async function work() {
-    if (busy) return;
-    busy = true;
     try {
       const now = new Date();
       const threshold = new Date(now.valueOf() + 3 * 86400_000);
-      const expiring = db.prepare(`SELECT orders.id,users.email,orders.expires_at FROM orders JOIN users ON users.id=orders.user_id
+      const expiring = (await db.prepare(`SELECT orders.id,users.email,orders.expires_at FROM orders JOIN users ON users.id=orders.user_id
         WHERE orders.mode='stripe' AND orders.status='active' AND expires_at BETWEEN ? AND ?
-        AND NOT EXISTS (SELECT 1 FROM mail WHERE message_key='expiry:' || orders.id) LIMIT 100`).all(now.toISOString(),threshold.toISOString());
-      for (const order of expiring) queueMail(db, 'expiry:' + order.id, order.email, 'StreamHarbor TV: Your pass expires soon',
+        AND NOT EXISTS (SELECT 1 FROM mail WHERE message_key='expiry:' || orders.id) LIMIT 100`).all(now.toISOString(),threshold.toISOString()));
+      for (const order of expiring) await queueMail(db, 'expiry:' + order.id, order.email, 'StreamHarbor TV: Your pass expires soon',
         'Your current pass expires on ' + order.expires_at.slice(0,10) + '. You can choose a new pass at ' + new URL('/#plans',base).href);
       if (!smtp) return;
-      const pending = db.prepare(`SELECT * FROM mail WHERE status='queued' AND next_attempt <= ? AND NOT EXISTS
+      const pending = (await db.prepare(`SELECT * FROM mail WHERE status='queued' AND next_attempt <= ? AND NOT EXISTS
         (SELECT 1 FROM orders WHERE orders.mode!='stripe' AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)
-        ORDER BY id LIMIT 10`).all(Date.now());
+        ORDER BY id LIMIT 10`).all(Date.now()));
       for (const message of pending) {
-        if(!budget.reserve()) break;
+        if(stopping) break;
+        const lease=Date.now()+120000;
+        const claim=await db.prepare("UPDATE mail SET next_attempt=? WHERE id=? AND status='queued' AND next_attempt<=? RETURNING id")
+          .get(lease,message.id,Date.now());
+        if(!claim) continue;
+        if(!await budget.reserve()) {
+          await db.prepare("UPDATE mail SET next_attempt=? WHERE id=? AND next_attempt=?").run(message.next_attempt,message.id,lease);
+          break;
+        }
         try {
           await smtp.sendMail({ from, to: message.recipient, subject: message.subject, text: message.body });
-          db.prepare("UPDATE mail SET status='sent',attempts=attempts+1 WHERE id=?").run(message.id);
+          await db.prepare("UPDATE mail SET status='sent',attempts=attempts+1 WHERE id=?").run(message.id);
         } catch (error) {
           const count = message.attempts + 1;
-          db.prepare('UPDATE mail SET status=?,attempts=?,next_attempt=? WHERE id=?')
+          await db.prepare('UPDATE mail SET status=?,attempts=?,next_attempt=? WHERE id=?')
             .run(count >= 5 ? 'failed' : 'queued', count, Date.now() + 60000 * 2 ** count, message.id);
           console.error('Email delivery failed:', error.code || error.name);
         }
       }
     } catch (error) {
       console.error('Email worker:', error.message);
-    } finally {
-      busy = false;
     }
   }
-  const timer = setInterval(work, 15000);
+  const timer=setInterval(()=>{
+    if(!running && !stopping) running=work().finally(()=>{running=null;});
+  },15000);
   timer.unref();
-  return timer;
+  return async()=>{stopping=true;clearInterval(timer);await running;};
 }

@@ -566,7 +566,7 @@ async function staff() {
     Settings:supportSettings,
     Coupons:()=>'<div class="admin-coupons">'+couponEditor()+admin.coupons.map(couponEditor).join('')+'</div>',
     Accounts:adminUsers,
-    Email:()=>'<div class="panel stack"><h2>Email delivery</h2>'+note((admin.emailUsage.configured?'SMTP configured. ':'SMTP not configured. ')+
+    Email:()=>'<div class="panel stack"><h2>Email delivery</h2>'+note((admin.emailUsage.configured?'Email provider configured. ':'Email provider not configured. ')+
       admin.emailUsage.used+' of '+admin.emailUsage.limit+' send attempts used in the last 24 hours.')+(admin.mail.length?table(['Recipient','Subject','Status','Attempts'],admin.mail.map(mail=>
       cells(safe(mail.recipient),safe(mail.subject),status(mail.status),safe(mail.attempts))).join('')):note('No email has been queued.'))+'</div>',
     Audit:()=>'<div class="panel"><h2>Audit log</h2>'+(admin.audit.length?table(['Staff account','Action','Record','Date'],admin.audit.map(entry=>

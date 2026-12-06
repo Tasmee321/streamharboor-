@@ -123,17 +123,17 @@ test('protected dashboard, guest support, Stripe checkout, coupons, trials, acti
   assert.equal((await customer('/api/invoices/request',selection)).status,503);
 });
 
-test('email budget reserves one shared slot per SMTP attempt and expires after 24 hours',()=>{
-  const db=openStore(':memory:');
+test('email budget reserves one shared slot per SMTP attempt and expires after 24 hours',async()=>{
+  const db=await openStore(':memory:');
   try {
     const budget=createMailBudget(db,2), now=100000;
-    assert.equal(budget.reserve(now),true);
-    assert.equal(budget.reserve(now+1),true);
-    assert.equal(budget.reserve(now+2),false);
-    assert.deepEqual(budget.status(now+2),{limit:2,used:2});
-    assert.equal(budget.reserve(now+86400000),true);
-    assert.deepEqual(budget.status(now+86400000),{limit:2,used:2});
-  } finally { db.close(); }
+    assert.equal(await budget.reserve(now),true);
+    assert.equal(await budget.reserve(now+1),true);
+    assert.equal(await budget.reserve(now+2),false);
+    assert.deepEqual(await budget.status(now+2),{limit:2,used:2});
+    assert.equal(await budget.reserve(now+86400000),true);
+    assert.deepEqual(await budget.status(now+86400000),{limit:2,used:2});
+  } finally { await db.close(); }
 });
 
 test('Google OAuth uses PKCE, rejects foreign state, and returns to the chosen pass', async (context) => {

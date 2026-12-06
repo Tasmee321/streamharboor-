@@ -1,4 +1,4 @@
-# Google Sign-In and Brevo SMTP
+# Google Sign-In and Brevo Email
 
 Use a local, ignored `.env` file copied from `.env.example`. Do not put secrets in GitHub, a browser, or a chat message.
 
@@ -12,6 +12,10 @@ Use a local, ignored `.env` file copied from `.env.example`. Do not put secrets 
 5. Before launch, set `APP_URL` to your production HTTPS origin and add its matching `/api/oauth/google/callback` URI. Provide the required production app and privacy links, and publish the OAuth app when ready to allow general users. See [Google’s web-server OAuth instructions](https://developers.google.com/identity/protocols/oauth2/web-server).
 
 ## Brevo Free — up to 300 emails/day
+
+**Render Free:** Verify your sender in Brevo, create an API key under **SMTP & API → API Keys**, then add `BREVO_API_KEY` and `MAIL_FROM` to Render **Environment**. Leave `SMTP_URL` unset. The app sends transactional mail over HTTPS, not SMTP. Follow the [Render checklist](RENDER.md).
+
+**Local or SMTP-enabled hosting:** You can also use the HTTPS API with the same two variables, or configure SMTP as below.
 
 1. Create a [Brevo Free account](https://www.brevo.com/pricing/). Verify a sender address or authenticate your sending domain in **Settings → Senders, Domains & Dedicated IPs**. Use that verified address for `MAIL_FROM`.
 2. In **Settings → SMTP & API**, generate an **SMTP key**. Use the SMTP login shown there, not your Brevo dashboard password and not a Brevo API key.

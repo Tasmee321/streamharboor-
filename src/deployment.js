@@ -19,7 +19,7 @@ export function deploymentDatabase(env, fallback) {
   const folder = env.APP_DATA_DIR?.trim();
   if (isRender(env)) {
     if (!folder || !isAbsolute(folder) || !statSync(folder,{throwIfNoEntry:false})?.isDirectory()) {
-      throw new Error('Mount a Render persistent disk and set APP_DATA_DIR to its absolute mount path.');
+      throw new Error('Configure Turso or mount a Render persistent disk and set APP_DATA_DIR to its absolute mount path.');
     }
     return join(folder,'yasir.sqlite');
   }

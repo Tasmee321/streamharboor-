@@ -1,12 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createClient } from '@libsql/client/web';
 
-export function openStore(path) {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+const schema=`
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
       password TEXT, google_id TEXT UNIQUE, role TEXT DEFAULT 'customer' CHECK(role IN ('customer','support','owner')),
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
@@ -59,24 +57,100 @@ export function openStore(path) {
     CREATE TABLE IF NOT EXISTS oauth_attempts(state TEXT PRIMARY KEY, verifier TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS email_codes(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL, user_id TEXT REFERENCES users(id),
       digest TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
-  `);
-  const seed = db.prepare('INSERT OR IGNORE INTO plans(id,name,months,amount,connections) VALUES (?,?,?,?,?)');
-  for (const plan of [['monthly','Monthly',1,1299,1],['quarterly','Quarterly',3,2599,1],
-    ['halfyear','Half-year',6,3999,1],['annual','Annual',12,5499,1]]) seed.run(...plan);
-  return db;
+  `;
+const defaults=[['monthly','Monthly',1,1299,1],['quarterly','Quarterly',3,2599,1],
+  ['halfyear','Half-year',6,3999,1],['annual','Annual',12,5499,1]];
+const seed='INSERT OR IGNORE INTO plans(id,name,months,amount,connections) VALUES (?,?,?,?,?)';
+
+export function tursoSettings(env) {
+  const address=env.TURSO_DATABASE_URL?.trim(), authToken=env.TURSO_AUTH_TOKEN?.trim();
+  if(!address && !authToken) return null;
+  if(!address || !authToken) throw new Error('Configure both TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.');
+  const url=new URL(address);
+  if(!['libsql:','https:'].includes(url.protocol) || !url.hostname.endsWith('.turso.io') || url.port ||
+    (url.pathname && url.pathname!=='/') || url.search || url.hash || url.username || url.password) {
+    throw new Error('Use the database URL shown in your Turso dashboard.');
+  }
+  return {url:'https://'+url.hostname,authToken};
 }
 
-export function transaction(db, work) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = work();
-    db.exec('COMMIT');
+export async function openStore(path, cloudOptions, connect=createClient) {
+  let connection;
+  if(cloudOptions) {
+    const client=connect(cloudOptions);
+    connection={
+      invoke:async(executor,method,sql,args)=>{
+        const result=await executor.execute({sql,args});
+        if(method==='get') return result.rows[0];
+        if(method==='all') return result.rows;
+        return {changes:result.rowsAffected,lastInsertRowid:result.lastInsertRowid};
+      },
+      read:client,exec:sql=>client.executeMultiple(sql),close:()=>client.close(),
+      begin:()=>client.transaction('write'),
+      commit:tx=>tx.commit(),rollback:tx=>tx.rollback(),
+    };
+  } else {
+    if(path!==':memory:') mkdirSync(dirname(path),{recursive:true});
+    const db=new DatabaseSync(path);
+    try { db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); }
+    catch(error) {db.close();throw error;}
+    connection={
+      invoke:(executor,method,sql,args)=>executor.prepare(sql)[method](...args),
+      read:db,exec:sql=>db.exec(sql),close:()=>db.close(),
+      begin:()=>{db.exec('BEGIN IMMEDIATE');return db;},
+      commit:tx=>tx.exec('COMMIT'),rollback:tx=>tx.exec('ROLLBACK'),
+    };
+  }
+  const scope=new AsyncLocalStorage();
+  let pending=Promise.resolve();
+  function schedule(work) {
+    if(cloudOptions) return Promise.resolve().then(work);
+    const result=pending.then(work);
+    pending=result.catch(()=>{});
     return result;
-  } catch (error) {
-    db.exec('ROLLBACK');
+  }
+  function invoke(method,sql,args) {
+    const context=scope.getStore();
+    if(context) {
+      if(!context.active) throw new Error('Transaction has ended.');
+      return connection.invoke(context.executor,method,sql,args);
+    }
+    return schedule(()=>connection.invoke(connection.read,method,sql,args));
+  }
+  const store={
+    prepare(sql) {
+      return Object.fromEntries(['get','all','run'].map(method=>[method,(...args)=>invoke(method,sql,args)]));
+    },
+    transaction(work) {
+      if(scope.getStore()) throw new Error('Nested transactions are not supported.');
+      return schedule(async()=>{
+        const executor=await connection.begin(),context={executor,active:true};
+        try {
+          const result=await scope.run(context,work);
+          await connection.commit(executor);
+          return result;
+        } catch(error) {
+          try { await connection.rollback(executor); } catch { /* Preserve the original failure. */ }
+          throw error;
+        } finally {context.active=false;}
+      });
+    },
+    close:()=>schedule(()=>connection.close()),
+  };
+  try {
+    await connection.exec(schema);
+    await store.transaction(async()=>{
+      const insert=store.prepare(seed);
+      for(const record of defaults) await insert.run(...record);
+    });
+    return store;
+  } catch(error) {
+    await store.close();
     throw error;
   }
 }
+
+export const transaction=(db,work)=>db.transaction(work);
 
 export function expirationFrom(months, start = new Date()) {
   const expires = new Date(start);

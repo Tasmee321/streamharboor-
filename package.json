@@ -14,6 +14,7 @@
     "check": "node --check src/server.js && node --check src/deployment.js && node --check src/store.js && node --check src/services.js && node --check src/support.js && node --check src/verify-mail.js && node --check public/app.js && node --check public/portal.js && node --check public/i18n.js && node --check public/site-pages.js"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "nodemailer": "^10.6.4",
     "stripe": "^22.0.0"
   }

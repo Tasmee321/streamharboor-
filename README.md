@@ -17,7 +17,7 @@ Without Stripe credentials the storefront, account, price review, coupon entry, 
 
 ## Deploy on Render
 
-The repository contains a [Render Blueprint](render.yaml) for a single Node.js web service with persistent SQLite storage. Follow the [Render deployment checklist](RENDER.md) for the first deploy, secure environment values, and backups.
+The [Render Blueprint](render.yaml) runs one Render Free web service and uses an external Turso SQLite database. Follow the [Render deployment checklist](RENDER.md) for database credentials, first deploy and backups. Free Render supports email via `BREVO_API_KEY` (HTTPS), not SMTP.
 
 ### Set up an owner account
 
@@ -33,7 +33,7 @@ On a fresh database, copy `.env.example` to `.env`, set `OWNER_EMAIL` and a stro
 - **Support and content:** The storefront chat provides quick device/order answers, automatic receipt confirmation, and a red unread badge for staff replies. Device guides are at `/help`. Review the draft terms, privacy and refund pages against your actual business and market before publishing.
 - **Stripe:** Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. Register `/api/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`. Verify integration in staging before live deployment. Checkout buys a fixed-term pass with no automatic renewal. Revoking any provider-side access after a refund requires operator action.
 - **Google:** Register an OAuth web application, configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and allow the exact `APP_URL/api/oauth/google/callback` URL on the Google client. Google sign-in returns visitors to their checkout, trial, or admin entry point. Existing password accounts are not silently linked to Google.
-- **Email and sign-in codes:** Set `SMTP_URL` and `MAIL_FROM`. Customers can request six-digit email codes; these expire in 10 minutes and are single-use. Existing password accounts must also supply their password on the email-code tab. Staff accounts use their existing sign-in method. The app queues order-confirmation, activation, payment failure, refund and expiry emails. **Admin → Email** shows delivery status. The delivery worker is designed for one application instance.
+- **Email and sign-in codes:** Set `BREVO_API_KEY` and `MAIL_FROM`, or use SMTP on a host that allows it. Customers can request six-digit email codes; these expire in 10 minutes and are single-use. Existing password accounts must also supply their password on the email-code tab. Staff accounts use their existing sign-in method. The app queues order-confirmation, activation, payment failure, refund and expiry emails. **Admin → Email** shows delivery status.
 - **Provider setup:** See [Google OAuth and Brevo Free setup](INTEGRATIONS.md) for the callback URI, sender verification, SMTP authentication and the 300-per-day limit.
 - **Cart and confirmations:** The browser cart holds one pass per checkout and uses server prices by plan ID. Customers can follow the confirmation link after payment or from their account. The order is not shown as confirmed until Stripe verifies payment.
 - **Public pages:** `/plans`, `/devices`, `/faq`, `/how-it-works`, `/about`, and `/contact` have their own URLs. The language selector offers automatic browser selection plus English, German and French.
