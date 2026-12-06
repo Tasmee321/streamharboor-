@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: streamharbor-tv
+    runtime: node
+    branch: main
+    plan: starter
+    region: frankfurt
+    autoDeployTrigger: "off"
+    buildCommand: npm ci && npm run check && npm test
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: "0.0.0.0"
+      - key: APP_DATA_DIR
+        value: /var/data
+      - key: OWNER_EMAIL
+        sync: false
+      - key: OWNER_PASSWORD
+        sync: false
+      - key: SMTP_DAILY_LIMIT
+        value: "300"
+    disk:
+      name: streamharbor-data
+      mountPath: /var/data
+      sizeGB: 1

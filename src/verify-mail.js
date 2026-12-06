@@ -1,7 +1,8 @@
 import { integrations } from './services.js';
+import { deploymentOrigin } from './deployment.js';
 
 try {
-  const appUrl=new URL(process.env.APP_URL || 'http://127.0.0.1:3000');
+  const appUrl=deploymentOrigin(process.env);
   const {smtp}=integrations(process.env,appUrl);
   if(!smtp) throw new Error('Set SMTP_URL and MAIL_FROM in .env.');
   await smtp.verify();

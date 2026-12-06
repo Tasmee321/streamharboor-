@@ -5,6 +5,7 @@ import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from '
 import { openStore, transaction, expirationFrom } from './store.js';
 import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget } from './services.js';
 import { answerSupport } from './support.js';
+import { deploymentOrigin, deploymentDatabase, isRender, loopback } from './deployment.js';
 
 const publicRoot = new URL('../public/', import.meta.url);
 const databasePath = fileURLToPath(new URL('../data/yasir.sqlite', import.meta.url));
@@ -78,11 +79,9 @@ async function requestBody(req, raw = false) {
   throw new HttpError(400, 'Invalid JSON request.');
 }
 
-export async function createApp({ env = process.env, path = databasePath, workers = true, stripeClient, googleFetch = fetch, mailClient } = {}) {
-  const base = new URL(env.APP_URL || 'http://127.0.0.1:' + (env.PORT || 3000));
-  const local = ['localhost','127.0.0.1','[::1]'].includes(base.hostname);
-  if (!local && base.protocol !== 'https:') throw new Error('Public APP_URL must use HTTPS.');
-  if (base.pathname !== '/' || base.search || base.hash || base.username || base.password) throw new Error('APP_URL must be an origin.');
+export async function createApp({ env = process.env, path, workers = true, stripeClient, googleFetch = fetch, mailClient } = {}) {
+  const base = deploymentOrigin(env);
+  const local = !isRender(env) && loopback(base.hostname);
   const secure = base.protocol === 'https:';
   const regions=[...new Set((env.REGIONS || 'DE,IE,GB,US,CA,FR,PK,AE').split(',').map(value=>value.trim().toUpperCase()).filter(value=>/^[A-Z]{2}$/.test(value)))].slice(0,40);
   const channelCount=Number(env.VERIFIED_CHANNEL_COUNT || 0);
@@ -92,12 +91,12 @@ export async function createApp({ env = process.env, path = databasePath, worker
   const stripe = stripeClient ?? configuredStripe;
   const codeKey=secret();
   const codeDigest=(id,code)=>createHmac('sha256',codeKey).update(id+':'+code).digest();
-  const db = openStore(path);
   const dailyLimit=Number(env.SMTP_DAILY_LIMIT || 300);
   if(!Number.isInteger(dailyLimit) || dailyLimit<1 || dailyLimit>300) throw new Error('SMTP_DAILY_LIMIT must be an integer from 1 to 300.');
-  const budget=createMailBudget(db,dailyLimit);
   const defaultNumber=normalizePhone(env.WHATSAPP_NUMBER ?? '447352922395');
   if(defaultNumber && !phonePattern.test(defaultNumber)) throw new Error('WHATSAPP_NUMBER must be an international number.');
+  const db = openStore(path ?? deploymentDatabase(env,databasePath));
+  const budget=createMailBudget(db,dailyLimit);
   function storeSettings() {
     const stored=Object.fromEntries(db.prepare('SELECT key,value FROM store_settings').all().map(row=>[row.key,row.value]));
     return {
@@ -108,16 +107,24 @@ export async function createApp({ env = process.env, path = databasePath, worker
       supportEmail:stored.supportEmail || '',
     };
   }
-  if (env.OWNER_EMAIL || env.OWNER_PASSWORD) {
-    const email = emailOf(env.OWNER_EMAIL);
-    const pass = env.OWNER_PASSWORD || '';
-    if (!emailPattern.test(email) || pass.length < 12 || pass.length > 128) throw new Error('Owner setup needs a valid email and 12–128 character password.');
-    const exists = db.prepare('SELECT role FROM users WHERE email=?').get(email);
-    if (exists && exists.role !== 'owner') throw new Error('The owner email is already in use by another account.');
-    if (!exists) db.prepare("INSERT INTO users(id,name,email,password,role) VALUES (?,?,?,?,'owner')")
-      .run(randomUUID(), 'Store owner', email, await passwordHash(pass));
+  try {
+    if (env.OWNER_EMAIL || env.OWNER_PASSWORD) {
+      const email = emailOf(env.OWNER_EMAIL);
+      const pass = env.OWNER_PASSWORD || '';
+      if (!emailPattern.test(email) || email.length>254) throw new Error('Owner setup needs a valid email.');
+      const exists = db.prepare('SELECT role FROM users WHERE email=?').get(email);
+      if (exists && exists.role !== 'owner') throw new Error('The owner email is already in use by another account.');
+      if (!exists) {
+        if (pass.length < 12 || pass.length > 128) throw new Error('New owner setup needs a 12–128 character password.');
+        db.prepare("INSERT INTO users(id,name,email,password,role) VALUES (?,?,?,?,'owner')")
+          .run(randomUUID(), 'Store owner', email, await passwordHash(pass));
+      }
+    }
+    if (!local && !db.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").get()) throw new Error('Provision an owner account before public use.');
+  } catch (error) {
+    db.close();
+    throw error;
   }
-  if (!local && !db.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").get()) throw new Error('Provision an owner account before public use.');
   const mailWorker = workers && startMailWorker(db,smtp,env.MAIL_FROM,base,budget);
   const buckets = new Map();
   const typingExpiry=new Map();
@@ -754,9 +761,10 @@ export async function createApp({ env = process.env, path = databasePath, worker
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const host=process.env.HOST || '127.0.0.1';
+  const host=process.env.HOST || (isRender(process.env)?'0.0.0.0':'127.0.0.1');
+  const origin=deploymentOrigin(process.env);
   const app=await createApp();
   const port=Number(process.env.PORT || 3000);
-  app.listen(port,host,()=>console.log('StreamHarbor TV listening on '+(process.env.APP_URL || 'http://'+host+':'+port)));
+  app.listen(port,host,()=>console.log('StreamHarbor TV listening on '+host+':'+port+' for '+origin.origin));
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>app.close());
 }

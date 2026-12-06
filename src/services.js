@@ -56,6 +56,7 @@ export function integrations(env, base) {
     smtp=nodemailer.createTransport({
       host:url.hostname,port:Number(url.port || (secure?465:587)),secure,requireTLS:!secure,
       auth:{user:decodeURIComponent(url.username),pass:decodeURIComponent(url.password)},
+      disableFileAccess:true,disableUrlAccess:true,
       connectionTimeout:8000,greetingTimeout:8000,socketTimeout:10000,
     });
   }

@@ -15,6 +15,10 @@ Open [Storefront](http://127.0.0.1:3000/), [My account](http://127.0.0.1:3000/ac
 
 Without Stripe credentials the storefront, account, price review, coupon entry, and support work locally, but checkout does not accept payment. Real paid orders require a verified Stripe webhook.
 
+## Deploy on Render
+
+The repository contains a [Render Blueprint](render.yaml) for a single Node.js web service with persistent SQLite storage. Follow the [Render deployment checklist](RENDER.md) for the first deploy, secure environment values, and backups.
+
 ### Set up an owner account
 
 On a fresh database, copy `.env.example` to `.env`, set `OWNER_EMAIL` and a strong `OWNER_PASSWORD` (12–128 characters), and restart the server. Provisioning never promotes an existing non-owner account and never replaces an existing password. After provisioning, remove the bootstrap password from the environment. The owner can grant a registered user the support role in **Admin → Accounts**.

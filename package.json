@@ -3,16 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "test": "node --test",
     "verify:mail": "node --env-file-if-exists=.env src/verify-mail.js",
-    "check": "node --check src/server.js && node --check src/store.js && node --check src/services.js && node --check src/support.js && node --check src/verify-mail.js && node --check public/app.js && node --check public/portal.js && node --check public/i18n.js && node --check public/site-pages.js"
+    "check": "node --check src/server.js && node --check src/deployment.js && node --check src/store.js && node --check src/services.js && node --check src/support.js && node --check src/verify-mail.js && node --check public/app.js && node --check public/portal.js && node --check public/i18n.js && node --check public/site-pages.js"
   },
   "dependencies": {
-    "nodemailer": "^8.0.0",
+    "nodemailer": "^10.6.4",
     "stripe": "^22.0.0"
   }
 }
