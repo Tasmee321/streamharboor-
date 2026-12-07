@@ -299,6 +299,7 @@ test('Google OAuth uses PKCE, rejects foreign state, and returns to the chosen p
   const consent=new URL(start.headers.get('location'));
   assert.equal(consent.origin,'https://accounts.google.com');
   assert.equal(consent.searchParams.get('code_challenge_method'),'S256');
+  assert.equal(consent.searchParams.get('scope'),'openid email profile');
   assert.equal(consent.searchParams.get('hl'),'de');
   assert.equal(consent.searchParams.get('redirect_uri'),appUrl+'/api/oauth/google/callback');
   const state=consent.searchParams.get('state');

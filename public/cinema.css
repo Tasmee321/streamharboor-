@@ -364,7 +364,7 @@
   .cart-nav{width:40px;height:40px}
 }
 @media(max-width:430px){
-  .cinema .brand-tv{display:none}
+  .cinema .brand-tv{margin-left:0;padding:0;border:0;font-size:.7em;vertical-align:baseline}
   .cinema .header-actions{gap:6px}
   .details-grid{grid-template-columns:1fr}
 }

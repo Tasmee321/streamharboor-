@@ -104,9 +104,11 @@ test('the branding homepage and policies are public without JavaScript or a sess
     const html=await reply.text();
     assert.doesNotMatch(html,/name="robots" content="noindex"/);
     assert.ok(html.includes('<link rel="canonical" href="'+origin+paths[index]+'">'));
+    assert.match(html,/<span>StreamHarbor <span class="brand-tv">TV<\/span><\/span>/);
     return html;
   }));
   assert.match(home,/<p class="feature-purpose" data-t="storePurpose">StreamHarbor TV lets you compare one-time IPTV passes/);
+  assert.match(home,/<p data-t="setupCopy">[^<]*Google Sign-In is optional and used only to create or sign in to your account\.<\/p>/);
   assert.match(home,/<a href="\/privacy" data-t="privacy">Privacy policy<\/a>/);
   assert.match(privacy,/<h1 data-t="privacy">Privacy policy<\/h1>/);
   assert.match(privacy,/<h2>Google Sign-In: what we access and why<\/h2>/);
