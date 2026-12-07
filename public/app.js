@@ -25,8 +25,12 @@ function setScene(index) {
     $(selector).textContent=t(keys[i]);
   });
   const image=$('#feature-art');
-  const src='/media/'+asset+'.webp';
-  if (image.getAttribute('src')!==src) image.src=src;
+  const arena=asset==='arena';
+  const src=arena?'/media/arena-hero-v1.webp':'/media/'+asset+'.webp';
+  if (image.getAttribute('src')!==src) {
+    $('#feature-art-mobile').srcset=arena?'/media/arena-mobile-v1.webp':src;
+    image.src=src;
+  }
   if(previous!==sceneIndex && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     sceneMotion?.cancel();
     sceneMotion=$('.feature-text').animate([{opacity:.56,transform:'translateY(8px)'},{opacity:1,transform:'none'}],

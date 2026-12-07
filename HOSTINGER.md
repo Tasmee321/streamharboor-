@@ -6,7 +6,7 @@ Connect the claimed domain `streamharbortv.com` to the Node.js web app in hPanel
 
 1. Choose **Import your Git repository** and connect GitHub. Select [Tasmee321/streamharboor-](https://github.com/Tasmee321/streamharboor-), branch `main`.
 2. Use Node.js **24.x** and npm. If asked for the project directory, use the repository root. If asked for a framework, choose **Other** or **Custom Node.js**, if offered. This project serves HTML, CSS and JavaScript directly from Node and does not produce a separate frontend build.
-3. Use `npm ci` for dependency installation, if the wizard provides that field. The start command is `npm start`; if it asks for an entry file instead, use `src/server.js`. Keep the port assigned by the host.
+3. Use `npm ci` for dependency installation, if the wizard provides that field. In the Node.js build settings, set **Entry file** to **src/hostinger.cjs**, **Build command** to **None**, and leave **Output directory** empty. LiteSpeed loads the entry via CommonJS; the entry imports the ESM application. Keep the port assigned by the host. For direct execution outside LiteSpeed, use `npm start`.
 4. Add the required environment variables below, then deploy. When TLS is active, check [the health endpoint](https://streamharbortv.com/api/health) for `{"up":true}` and sign in at [Admin](https://streamharbortv.com/admin).
 
 | Required environment variable | Value |

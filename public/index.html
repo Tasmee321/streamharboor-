@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#100e13">
-  <meta name="description" content="StreamHarbor TV. Choose a flexible IPTV pass and get a clear setup path for the screen you already own.">
+  <meta name="description" content="StreamHarbor TV offers one-time IPTV passes for compatible smart TVs, streaming devices, phones and computers. Compare plans and get device setup help.">
   <meta property="og:title" content="StreamHarbor TV — Big nights. Bigger screens.">
   <meta property="og:description" content="One flexible TV pass for the screens you already love.">
   <meta property="og:type" content="website">
   <title>StreamHarbor TV — Big nights. Bigger screens.</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
-  <link rel="preload" href="/media/arena.webp" as="image">
+  <link rel="preload" href="/media/arena-mobile-v1.webp" as="image" media="(width <= 650px)">
+  <link rel="preload" href="/media/arena-hero-v1.webp" as="image" media="(width > 650px)">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/cinema.css">
   <script type="module" src="/app.js"></script>
@@ -59,7 +60,10 @@
   <main id="main">
     <section class="billboard" aria-labelledby="headline" data-scene="0">
       <div class="billboard-art" aria-hidden="true">
-        <img id="feature-art" src="/media/arena.webp" alt="" fetchpriority="high" width="1650" height="1100">
+        <picture>
+          <source id="feature-art-mobile" media="(width <= 650px)" srcset="/media/arena-mobile-v1.webp">
+          <img id="feature-art" src="/media/arena-hero-v1.webp" alt="" fetchpriority="high" width="1440" height="960">
+        </picture>
       </div>
       <div class="wrap billboard-inner">
         <div class="billboard-content">
@@ -90,27 +94,27 @@
       </div>
       <div class="filmstrip" role="group" aria-label="Featured categories" data-label="featuredCategories">
         <button class="film-card sport-card" type="button" data-scene-button="0" aria-pressed="true">
-          <img src="/media/sports.webp" width="700" height="467" alt="" loading="lazy">
+          <img src="/media/sports-card-v1.webp" width="560" height="282" alt="" loading="lazy" decoding="async">
           <span class="film-index">01</span><span class="film-title"><span data-t="featureSport">Live sport</span><svg class="icon"><use href="#i-up"/></svg></span>
         </button>
         <button class="film-card movie-card" type="button" data-scene-button="1" aria-pressed="false">
-          <img src="/media/cinema.webp" width="1650" height="1100" alt="" loading="lazy">
+          <img src="/media/cinema-card-v1.webp" width="560" height="282" alt="" loading="lazy" decoding="async">
           <span class="film-index">02</span><span class="film-title"><span data-t="featureFilm">Film &amp; series</span><svg class="icon"><use href="#i-up"/></svg></span>
         </button>
         <button class="film-card world-card" type="button" data-scene-button="2" aria-pressed="false">
-          <img src="/media/city.webp" width="1650" height="1100" alt="" loading="lazy">
+          <img src="/media/city-card-v1.webp" width="560" height="282" alt="" loading="lazy" decoding="async">
           <span class="film-index">03</span><span class="film-title"><span data-t="featureWorld">International TV</span><svg class="icon"><use href="#i-up"/></svg></span>
         </button>
         <button class="film-card" type="button" data-scene-button="3" aria-pressed="false">
-          <img src="/media/tv.webp" width="840" height="560" alt="" loading="lazy">
+          <img src="/media/tv-card-v1.webp" width="560" height="282" alt="" loading="lazy" decoding="async">
           <span class="film-index">04</span><span class="film-title"><span data-t="featureTV">Live TV</span><svg class="icon"><use href="#i-up"/></svg></span>
         </button>
         <button class="film-card" type="button" data-scene-button="4" aria-pressed="false">
-          <img src="/media/desert.webp" width="840" height="560" alt="" loading="lazy">
+          <img src="/media/desert-card-v1.webp" width="560" height="282" alt="" loading="lazy" decoding="async">
           <span class="film-index">05</span><span class="film-title"><span data-t="featureDocs">Documentaries</span><svg class="icon"><use href="#i-up"/></svg></span>
         </button>
         <button class="film-card" type="button" data-scene-button="5" aria-pressed="false">
-          <img src="/media/culture.webp" width="840" height="560" alt="" loading="lazy">
+          <img src="/media/culture-card-v1.webp" width="560" height="282" alt="" loading="lazy" decoding="async">
           <span class="film-index">06</span><span class="film-title"><span data-t="featureCulture">Culture &amp; events</span><svg class="icon"><use href="#i-up"/></svg></span>
         </button>
       </div>

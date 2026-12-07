@@ -6,6 +6,7 @@ import { openStore, transaction, expirationFrom, tursoSettings } from './store.j
 import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget } from './services.js';
 import { answerSupport } from './support.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
+import { discoveryResponse, renderPublicHtml } from './discovery.js';
 
 const publicRoot = new URL('../public/', import.meta.url);
 const databasePath = fileURLToPath(new URL('../data/yasir.sqlite', import.meta.url));
@@ -39,6 +40,10 @@ const staticFiles = new Map([
   ['/media/display.woff2','media/display.woff2'], ['/media/body.woff2','media/body.woff2'],
   ...['arena','city','cinema','tv','culture','desert'].map(name => ['/media/'+name+'.webp','media/'+name+'.webp']),
 ]);
+for (const name of ['arena-hero','arena-mobile',...['sports','cinema','city','tv','desert','culture'].map(asset=>asset+'-card')]) {
+  const file='media/'+name+'-v1.webp';
+  staticFiles.set('/'+file,file);
+}
 const mime = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
   webp: 'image/webp', svg: 'image/svg+xml', woff2: 'font/woff2' };
 
@@ -225,19 +230,24 @@ export async function createApp({ env = process.env, path, workers = true, strip
       const route = url.pathname;
       const get = req.method === 'GET';
       const post = req.method === 'POST';
-      if ((get || req.method === 'HEAD') && staticFiles.has(route)) {
+      const read = get || req.method === 'HEAD';
+      const discovery = read && discoveryResponse(route,base,publicPages);
+      if (discovery) {
+        res.writeHead(200, { 'Content-Type': discovery.type, 'Content-Length': Buffer.byteLength(discovery.body),
+          'Cache-Control': 'public,max-age=3600' });
+        res.end(get ? discovery.body : undefined);
+        return;
+      }
+      if (read && staticFiles.has(route)) {
         const file = staticFiles.get(route);
         try {
           let bytes = await readFile(new URL(file,publicRoot));
-          if(publicPages.has(route)) {
-            const [title,description]=publicPages.get(route);
-            bytes=Buffer.from(bytes.toString('utf8')
-              .replace('<title>StreamHarbor TV — Account</title>', '<title>'+title+' · StreamHarbor TV</title>')
-              .replace('<meta name="robots" content="noindex">','<meta name="description" content="'+description+'">'));
-          }
+          if (route === '/' || publicPages.has(route)) bytes=Buffer.from(renderPublicHtml(bytes.toString('utf8'),route,base,publicPages));
           const type = file.split('.').at(-1);
+          const cache = file.endsWith('-v1.webp') ? 'public,max-age=31536000,immutable'
+            : type === 'webp' || type === 'woff2' ? 'public,max-age=86400' : 'no-cache';
           res.writeHead(200, { 'Content-Type': mime[type], 'Content-Length': bytes.length,
-            'Cache-Control': type === 'webp' || type === 'woff2' ? 'public,max-age=86400' : 'no-cache' });
+            'Cache-Control': cache });
           res.end(req.method === 'HEAD' ? undefined : bytes);
           return;
         } catch (error) {
@@ -766,11 +776,13 @@ export async function createApp({ env = process.env, path, workers = true, strip
   return server;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+export async function startServer() {
   const host=process.env.HOST || (isProduction(process.env)?'0.0.0.0':'127.0.0.1');
   const origin=deploymentOrigin(process.env);
   const app=await createApp();
   const port=Number(process.env.PORT || 3000);
-  app.listen(port,host,()=>console.log('StreamHarbor TV listening on '+host+':'+port+' for '+origin.origin));
+  app.listen(port,host,()=>console.log('StreamHarbor TV listening on '+host+':'+(app.address()?.port ?? port)+' for '+origin.origin));
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>app.close());
 }
+
+if (import.meta.main) await startServer();

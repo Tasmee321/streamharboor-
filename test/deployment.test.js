@@ -1,10 +1,63 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deploymentDatabase, deploymentOrigin } from '../src/deployment.js';
 import { createApp } from '../src/server.js';
+
+test('the CommonJS entry starts the production server when a loader requires it', { timeout:10000 }, async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'streamharbor-lsnode-'));
+  const env={ NODE_ENV:'production', HOST:'127.0.0.1', PORT:'0', APP_URL:'https://streamharbortv.com',
+    APP_DATA_DIR:directory, OWNER_EMAIL:'owner@example.test', OWNER_PASSWORD:randomUUID(), SystemRoot:process.env.SystemRoot };
+  const child=spawn(process.execPath,['--input-type=commonjs','-e','require("./src/hostinger.cjs")'],
+    { env, stdio:['ignore','pipe','pipe'], windowsHide:true });
+  const exited=new Promise(resolve=>child.once('close',resolve));
+  t.after(async()=>{
+    if (child.exitCode===null && child.signalCode===null) child.kill();
+    await exited;
+    await rm(directory,{recursive:true,force:true});
+  });
+  const port=await new Promise((resolve,reject)=>{
+    let log='', errors='';
+    child.on('error',reject);
+    child.stderr.on('data',chunk=>{ errors+=chunk; });
+    child.on('close',code=>reject(new Error('Entry process exited: '+code+'\n'+errors)));
+    child.stdout.on('data',chunk=>{
+      log+=chunk;
+      const match=/listening on 127\.0\.0\.1:(\d+) for /.exec(log);
+      if (match) resolve(Number(match[1]));
+    });
+  });
+  const reply=await fetch('http://127.0.0.1:'+port+'/api/health');
+  assert.equal(reply.status,200);
+  assert.deepEqual(await reply.json(),{up:true});
+});
+
+test('the discovery endpoints and public page HTML expose only public content', async t=>{
+  const server=await createApp({env:{APP_URL:'https://streamharbortv.com',OWNER_EMAIL:'owner@example.test',
+    OWNER_PASSWORD:randomUUID()},path:':memory:',workers:false});
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port;
+  const [home,plan,robots,sitemap,guide,admin,image]=await Promise.all(
+    ['/','/plans','/robots.txt','/sitemap.xml','/llms.txt','/admin','/media/arena-mobile-v1.webp'].map(path=>fetch(url+path)));
+  const index=await home.text();
+  const ld=JSON.parse(index.match(/<script type="application\/ld\+json">(.*)<\/script>/)[1]);
+  assert.equal(ld['@graph'][0].name,'StreamHarbor TV');
+  assert.match(await plan.text(),/<h1>IPTV passes and pricing<\/h1>/);
+  assert.match(await robots.text(),/Sitemap: https:\/\/streamharbortv.com\/sitemap.xml/);
+  const xml=await sitemap.text();
+  assert.match(xml,/<loc>https:\/\/streamharbortv.com\/plans<\/loc>/);
+  assert.doesNotMatch(xml,/\/(?:api|admin|account|checkout)<\/loc>/);
+  assert.match(await guide.text(),/^# StreamHarbor TV/);
+  assert.match(await admin.text(),/name="robots" content="noindex"/);
+  assert.equal(image.status,200);
+  assert.match(image.headers.get('cache-control'),/immutable/);
+  await image.arrayBuffer();
+});
 
 test('production requires an explicit HTTPS origin and persistent storage',async()=>{
   const directory=await mkdtemp(join(tmpdir(),'streamharbor-hosting-'));
