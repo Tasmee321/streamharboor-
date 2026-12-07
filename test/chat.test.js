@@ -107,6 +107,13 @@ test('Quick Answers and typed questions use the actual countries, trial duration
   const unhandled=await reply({message:'A question outside the store topics'},'received');
   assert.match(unhandled.body,/Quick Answers.*No below/);
   assert.doesNotMatch(unhandled.body,/how can we help|could you tell me/i);
+  const liveInvoice=await reply({message:'How can I get an invoice?'},'invoice');
+  assert.match(liveInvoice.body,/Live Chat/);
+  assert.doesNotMatch(liveInvoice.body,/WhatsApp/);
+  assert.equal((await owner('/api/admin/settings',{...settings,regionCodes:'PT, NL',trialEnabled:false,invoiceEnabled:false})).status,200);
+  assert.match((await reply({action:'topic',topic:'countries'},'countries')).body,/Supported countries: Portugal and Netherlands\./);
+  assert.match((await reply({message:'Can I try a free trial?'},'trial')).body,/New free trial requests are currently paused/);
+  assert.match((await reply({message:'Prepare an invoice for me'},'invoice')).body,/New invoice requests are currently paused/);
   assert.equal((await owner('/api/admin/settings',{...settings,autoAnswers:false})).status,200);
   assert.equal((await guest('/api/bootstrap')).autoAnswers,false);
   assert.equal((await guest(chat,{action:'topic',topic:'countries'})).status,409);

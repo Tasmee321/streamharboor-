@@ -108,6 +108,11 @@ test('the branding homepage and policies are public without JavaScript or a sess
     return html;
   }));
   assert.match(home,/<p class="feature-purpose" data-t="storePurpose">StreamHarbor TV lets you compare one-time IPTV passes/);
+  assert.match(home,/<nav class="wrap home-dashboard" aria-labelledby="home-dashboard-title">/);
+  assert.match(home,/id="home-plans-action" href="#plans"/);
+  assert.match(home,/href="#setup" aria-labelledby="home-setup-title"/);
+  assert.match(home,/id="home-account-action" href="\/account"/);
+  assert.match(home,/href="\/contact" data-chat-open aria-labelledby="home-chat-title"/);
   assert.match(home,/<p data-t="setupCopy">[^<]*Google Sign-In is optional and used only to create or sign in to your account\.<\/p>/);
   assert.match(home,/<a href="\/privacy" data-t="privacy">Privacy policy<\/a>/);
   assert.match(privacy,/<h1 data-t="privacy">Privacy policy<\/h1>/);
@@ -142,7 +147,8 @@ test('only the owner can change storefront content and saved copy is safe in pub
   assert.equal((await post(route,{privateCredential:'unused'},cookie)).status,400);
   const content={openingScene:'city',heroLine1:'A <b>new</b> view & more',heroLine2:'On your devices.',
     heroIntro:'Public intro only.',experienceTitle:'Find a new favorite.',experienceIntro:'Browse locally available categories.',
-    deviceNote:'Confirm your device & region before ordering.'};
+    deviceNote:'Confirm your device & region before ordering.',deviceAndroidNote:'Confirm the <model> & app store.',
+    deviceAppleNote:'Check your iOS version.',deviceFireNote:'',deviceSmartNote:'',deviceDesktopNote:''};
   const saved=await post(route,content,cookie);
   assert.equal(saved.status,200);
   assert.deepEqual((await saved.json()).storefront,content);
@@ -158,10 +164,16 @@ test('only the owner can change storefront content and saved copy is safe in pub
   for(const path of ['/devices','/help']) {
     const html=await fetch(base+path).then(response=>response.text());
     assert.match(html,/Confirm your device &amp; region before ordering/);
+    assert.match(html,/Confirm the &lt;model&gt; &amp; app store/);
+    assert.doesNotMatch(html,/<model>/);
+    assert.match(html,/Check your iOS version/);
   }
+  const guides=await fetch(base+'/help').then(response=>response.text());
+  assert.match(guides,/id="android"[^>]*>[^]*?Confirm the &lt;model&gt; &amp; app store[^]*?<\/section>/);
   assert.deepEqual((await fetch(base+'/api/bootstrap').then(response=>response.json())).storefront,content);
   assert.equal((await post(route,{},cookie)).status,200);
   assert.match(await fetch(base).then(response=>response.text()),/id="headline"[^>]*><span[^>]+>Big nights\./);
+  assert.doesNotMatch(await fetch(base+'/help').then(response=>response.text()),/Check your iOS version/);
 });
 
 test('production requires an explicit HTTPS origin and persistent storage',async()=>{

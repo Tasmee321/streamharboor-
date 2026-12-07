@@ -237,6 +237,24 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   assert.equal((await owner(lookup(signedIn.reference))).body.orders.length,2);
   assert.equal((await owner('/api/admin/settings',{...settings,invoiceEnabled:false})).status,200);
   assert.equal((await customer('/api/invoices/request',selection)).status,503);
+
+  assert.equal((await owner('/api/admin/activate',{id:repeatOrder.orderId,note:'Setup is available for the active pass.'})).status,200);
+  const freshOrder=(await customer('/api/account')).body.orders.find(row=>row.reference===repeatOrder.reference);
+  assert.equal(freshOrder.plan_id,selection.planId);
+  assert.equal(freshOrder.status,'active');
+  assert.ok(freshOrder.setup_note);
+  context.mock.timers.setTime(Date.parse(freshOrder.expires_at));
+  assert.equal((await customer('/api/login',{email:'taylor@example.test',password})).status,200);
+  const endedAccount=(await customer('/api/account')).body;
+  const endedOrder=endedAccount.orders.find(row=>row.reference===repeatOrder.reference);
+  assert.equal(endedOrder.status,'expired');
+  assert.equal(endedOrder.setup_note,null);
+  assert.equal(endedOrder.access_url,null);
+  assert.equal(endedAccount.trial.status,'expired');
+  assert.equal(endedAccount.trial.note,null);
+  const expiredConfirmation=await customer('/api/order/confirmation?order='+repeatOrder.reference);
+  assert.equal(expiredConfirmation.body.order.status,'expired');
+  assert.equal(expiredConfirmation.body.order.expires_at,freshOrder.expires_at);
 });
 
 test('password reset uses a purpose-bound OTP and revokes prior sessions',async t=>{

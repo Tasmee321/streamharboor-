@@ -3,7 +3,8 @@ import { cartPass, setCart, updateCart, renderSitePage, sitePageTitles, whatsapp
 import { createAuthView } from './auth.js';
 import { mountWhatsApp } from './whatsapp.js';
 import { mountStoreMenu } from './store-menu.js';
-import { homeScenes, storefrontCopyFields } from './storefront-content.js';
+import { deviceGuideFields, deviceGuideNote, homeScenes, storefrontCopyFields } from './storefront-content.js';
+import { paymentReceiptData } from './payment-receipt.js';
 
 const $=(selector)=>document.querySelector(selector);
 const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
@@ -45,8 +46,9 @@ function paintRegionEstimate() {
 const day=(date)=>new Intl.DateTimeFormat(currentLanguage(),{dateStyle:'medium',timeZone:'UTC'}).format(new Date(date.includes('T')?date:date.replace(' ','T')+'Z'));
 const title=(name,kicker,description='')=>'<div class="portal-top"><p class="eyebrow">'+safe(kicker)
   +'</p><h1>'+safe(name)+'</h1>'+(description?'<p>'+safe(description)+'</p>':'')+'</div>';
-const status=(value)=>'<span class="status-pill '+(['active','sent'].includes(value)?'good':['paid','pending','queued'].includes(value)?'warn':['failed','refunded'].includes(value)?'bad':'')
-  +'">'+safe(({ paid:'Paid · awaiting setup',active:'Active',pending:'Pending',refunded:'Refunded',failed:'Failed',expired:'Expired',sent:'Sent',queued:'Queued',declined:'Declined' })[value] || value)+'</span>';
+const status=(value,caption)=>'<span class="status-pill '+(['active','sent','recorded'].includes(value)?'good'
+  :['paid','pending','queued','paymentPending','requested','contacted'].includes(value)?'warn':['failed','refunded'].includes(value)?'bad':'')
+  +'">'+safe(caption ?? (({ paid:'Paid · awaiting setup',active:'Active',pending:'Pending',refunded:'Refunded',failed:'Failed',expired:'Expired',sent:'Sent',queued:'Queued',declined:'Declined' })[value] || value))+'</span>';
 const note=(text)=>'<p class="notice">'+safe(text)+'</p>';
 const feedback=(form,message,ok=false)=>{
   const element=form.querySelector('[role="status"]');
@@ -60,6 +62,53 @@ const cells=(...fields)=>'<tr>'+fields.map(value=>'<td>'+value+'</td>').join('')
 const refCode=(value)=>'<code dir="ltr">'+safe(value)+'</code>';
 const refLine=(key,value)=>'<small class="muted">'+label(key)+': '+refCode(value)+'</small>';
 const confirmationHref=(reference)=>'/order-confirmation?order='+encodeURIComponent(reference);
+const receiptHref=(reference)=>confirmationHref(reference)+'&amp;view=receipt';
+const receiptView=locationPath==='/order-confirmation' && query.get('view')==='receipt';
+function copyableReference(key,value,id='') {
+  return '<div class="reference-copy-row"'+(id?' id="'+id+'" hidden':'')+'>'+refLine(key,value)
+    +'<button class="button button-small button-outline" type="button" data-copy-reference aria-label="'
+    +safe(t('copyReferenceLabel').replace('{reference}',()=>t(key)))+'">'+label('copyReference')+'</button>'
+    +'<span class="reference-copy-feedback" role="status"></span></div>';
+}
+root.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-copy-reference]');
+  if(!button) return;
+  const row=button.closest('.reference-copy-row'), code=row?.querySelector('code'), announce=row?.querySelector('[role="status"]');
+  const value=code?.textContent;
+  if(!value || !announce) return;
+  const current=()=>button.isConnected && code.textContent===value;
+  announce.textContent='';
+  try {
+    await navigator.clipboard.writeText(value);
+    if(current()) announce.textContent=t('referenceCopied');
+  } catch {
+    if(!current()) return;
+    const selection=window.getSelection();
+    if(selection) {
+      const range=document.createRange();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    announce.textContent=t('referenceCopyManually');
+  }
+});
+const accountOrderId=(order)=>'order-'+(order.reference || order.id);
+const customerStateNames={
+  active:'accessActive',paid:'accessAwaiting',pending:'accessReview',expired:'accessExpired',declined:'accessDeclined',
+  refunded:'accessRefunded',paymentPending:'accessPaymentPending',failed:'accessFailed',
+  requested:'accessInvoiceOpen',contacted:'accessInvoiceContacted',closed:'accessInvoiceClosed',recorded:'accessInvoiceRecorded',
+};
+const customerStatus=(state)=>status(state,Object.hasOwn(customerStateNames,state)?t(customerStateNames[state]):undefined);
+const customerOrderStatus=(state)=>customerStatus(state==='pending'?'paymentPending':state);
+const expiryLabel=(state)=>label(state==='expired'?'accessEndedAt':'expires');
+function accessTime(value,timeZone) {
+  const date=new Date(value);
+  if(!value || !Number.isFinite(date.getTime())) return '';
+  const localized=new Intl.DateTimeFormat(currentLanguage(),{year:'numeric',month:'short',day:'numeric',
+    hour:'numeric',minute:'2-digit',timeZone,timeZoneName:'short'}).format(date);
+  return '<time datetime="'+safe(value)+'">'+safe(localized)+'</time>';
+}
 function showFatal(error) {
   if (!policyKey) root.innerHTML=title('Could not open this page','STREAMHARBOR TV')+note(error.message);
 }
@@ -122,10 +171,10 @@ function paintOrderSummary(busy=false) {
   paintInvoiceLink(busy);
 }
 function checkoutInvoice() {
-  if(!boot.invoiceAssistance) return '<a class="button button-outline" href="/?chat=1">'+label('contactPage')+'</a>';
   return '<section class="invoice-callout stack"><div><h3>'+label('invoiceOptions')+'</h3><p class="muted">'+label(boot.whatsapp?'invoiceOptionsBoth':'invoiceOptionsChat')+'</p></div>'
     +(boot.user?'<form class="stack" id="invoice-form"><button class="button" id="invoice-request" type="submit">'+label('waRequest')+'</button>'
-      +result+'<div class="invoice-channels"><a id="checkout-chat" class="button button-outline" hidden>'+label('invoiceChat')+'</a>'
+      +result+copyableReference('invoiceReference','','checkout-reference')
+      +'<div class="invoice-channels"><a id="checkout-chat" class="button button-outline" hidden>'+label('invoiceChat')+'</a>'
       +(boot.whatsapp?'<a id="checkout-whatsapp" class="button whatsapp-button" hidden target="_blank" rel="noopener noreferrer">'+label('whatsappContinue')+'</a>':'')+'</div></form>'
       :'<a class="button" href="#checkout-account">'+label('invoiceSignIn')+'</a>')
     +'</section>';
@@ -136,6 +185,13 @@ function paintInvoiceLink(busy=false) {
   if(!submit || !checkoutPlan || !priceQuote) return;
   submit.disabled=busy || invoiceBusy || !selectedCountry;
   const existing=lastInvoice?.key===invoiceKey()?lastInvoice:null;
+  const copy=$('#checkout-reference'), code=copy.querySelector('code');
+  const reference=existing?.id || '';
+  copy.hidden=!reference;
+  if(code.textContent!==reference) {
+    code.textContent=reference;
+    copy.querySelector('[role="status"]').textContent='';
+  }
   chat.hidden=!existing;
   if(existing) chat.href='/?chat=1&invoice='+encodeURIComponent(existing.id);
   else { chat.removeAttribute('href');feedback($('#invoice-form'),''); }
@@ -145,9 +201,10 @@ function paintInvoiceLink(busy=false) {
   const details=t('waDraft')+'\n'+planName(checkoutPlan)+' · '+duration(checkoutPlan.months)
     +'\n'+t('totalPrice')+': '+toMoney(priceQuote.total)
     +(selectedCountry?'\n'+t('country')+': '+countryName(selectedCountry):'')
-    +(existing?'\n'+t('waRef')+': '+existing.id:'');
-  const href=whatsappHref(existing?.number || boot.whatsapp,details);
-  if(href) link.href=href;else link.hidden=true;
+    +'\n'+t('waRef')+': '+existing.id;
+  const href=whatsappHref(existing.number,details);
+  link.hidden=!href;
+  if(href) link.href=href;else link.removeAttribute('href');
 }
 function clearCoupon(resetInput=true) {
   quoteVersion++;
@@ -177,6 +234,12 @@ async function verifyCoupon(code, form) {
   }
 }
 function checkout() {
+  if(!boot.invoiceAssistance) {
+    root.innerHTML=title(t('checkout'),'STREAMHARBOR TV')+'<section class="panel stack portal-narrow">'+note(t('invoicesPaused'))
+      +'<div class="portal-links"><a class="button" href="/?chat=1">'+label('chat')+'</a>'
+      +'<a class="button button-outline" href="/plans">'+label('browsePlans')+'</a></div></section>';
+    return;
+  }
   checkoutPlan=chooseCheckoutPlan(checkoutPlan?.id || query.get('plan'));
   if(!checkoutPlan) {
     root.innerHTML=title(t('checkout'),'STREAMHARBOR TV')+note(t('noPlans'))+'<a class="button button-outline checkout-back" href="/#plans">'+label('navPlans')+'</a>';
@@ -233,7 +296,7 @@ function checkout() {
       const request=await api('/api/invoices/request',{planId:checkoutPlan.id,coupon:checkoutCoupon,country:selectedCountry,expectedTotal:priceQuote.total});
       lastInvoice={key,id:request.id,number:request.whatsapp};
       if(form.isConnected && key===invoiceKey()) {
-        feedback(form,t('invoiceReferenceReady')+' '+request.id,true);
+        feedback(form,t('invoiceReferenceReady'),true);
         paintInvoiceLink();
         $('#checkout-chat')?.focus();
       }
@@ -243,36 +306,102 @@ function checkout() {
   });
 }
 function orderCard(order) {
-  const expired=order.status==='active' && new Date(order.expires_at)<new Date();
   const reference=order.reference || order.id;
-  return '<article class="order-card"><div class="order-head"><h3>'+safe(order.plan_name)+'</h3>'+status(expired?'expired':order.status)
+  const expiry=['active','expired'].includes(order.status)?accessTime(order.expires_at):'';
+  return '<article class="order-card" id="'+safe(accountOrderId(order))+'" tabindex="-1"><div class="order-head"><h3>'+safe(order.plan_name)+'</h3>'+customerOrderStatus(order.status)
     +'</div><p class="muted">'+safe(duration(order.months))+' · '+safe(toMoney(order.amount))+' · '+safe(day(order.created_at))
     +'</p>'+refLine('orderReference',reference)
     +(order.invoice_reference?refLine('invoiceReference',order.invoice_reference):'')
     +(order.coupon?'<p class="muted">'+label('couponCode')+': '+safe(order.coupon)+'</p>':'')
     +(order.country?'<p class="muted">'+label('country')+': '+safe(countryName(order.country))+'</p>':'')
-    +(order.expires_at?'<p>'+label('expires')+' <strong>'+safe(day(order.expires_at))+'</strong></p>':'')
+     +(expiry?'<p>'+expiryLabel(order.status)+' <strong>'+expiry+'</strong></p>':'')
+     +(order.status==='paid'?'<p class="muted">'+label('accessPreparing')+'</p>':'')
     +(order.setup_note?'<p class="setup-note"><strong>'+label('setup')+':</strong> '+safe(order.setup_note)+'</p>':'')
     +(order.access_url?'<a class="button button-small button-outline" rel="noopener noreferrer" target="_blank" href="'+safe(order.access_url)+'">'+label('setup')+'</a>':'')
-    +'<a class="checkout-return" href="'+confirmationHref(reference)+'">'+label('orderConfirmation')+'</a>'
+     +'<div class="portal-links order-details-links"><a class="access-link" href="'+confirmationHref(reference)+'">'+label('orderConfirmation')+'</a>'
+     +(paymentReceiptData(order)?'<a class="access-link" href="'+receiptHref(reference)+'">'+label('receiptTitle')+'</a>':'')+'</div>'
     +'</article>';
+}
+function invoiceCard(invoice) {
+  const state=invoice.order_reference?'recorded':invoice.status;
+  const needsFollowup=['requested','contacted'].includes(state);
+  return '<article class="order-card"><div class="order-head"><strong>'+safe(invoice.plan_name)+'</strong>'+customerStatus(state)+'</div>'
+    +'<p class="muted">'+refLine('invoiceReference',invoice.id)+' · '+safe(toMoney(invoice.amount))+'</p>'
+    +(state==='recorded'?'<a class="access-link" href="'+confirmationHref(invoice.order_reference)+'">'+label('orderReference')+': '+refCode(invoice.order_reference)+'</a>':'')
+    +(needsFollowup?'<p class="muted">'+label('accessInvoiceHelp')+'</p><a class="access-link" href="/?chat=1&amp;invoice='
+      +encodeURIComponent(invoice.id)+'">'+label('invoiceChat')+'</a>':'')+'</article>';
+}
+function accessTile({heading,state='',name,copy,expiry,href,action}) {
+  const when=accessTime(expiry);
+  return '<article class="order-card access-card" data-state="'+safe(state)+'"><div class="order-head"><h3>'+label(heading)+'</h3>'
+    +(state?customerStatus(state):'')+'</div>'
+    +(name?'<p class="access-name">'+safe(name)+'</p>':'')+(copy?'<p class="muted">'+label(copy)+'</p>':'')
+    +(when?'<p class="access-expiry">'+expiryLabel(state)+' '+when+'</p>':'')
+    +(href?'<a class="access-link" href="'+safe(href)+'">'+label(action)+'</a>':'')+'</article>';
+}
+function accountAccess({orders,trial}) {
+  const nearest=orders.filter(order=>order.status==='active').sort((a,b)=>a.expires_at.localeCompare(b.expires_at))[0];
+  const pass=nearest || orders.find(order=>order.status==='paid') || orders.find(order=>order.status==='expired');
+  const passTile={heading:'accessPass',copy:'accessNoPass',href:'/plans',action:'browsePlans'};
+  if(pass) {
+    const state=pass.status, ended=state==='expired';
+    const canRenew=ended && boot.invoiceAssistance && boot.plans.some(plan=>plan.id===pass.plan_id);
+    Object.assign(passTile,{state,name:pass.plan_name,expiry:pass.expires_at,
+      copy:ended?'accessEnded':state==='paid'?'accessPreparing':'',
+      href:ended?(canRenew?'/checkout?plan='+encodeURIComponent(pass.plan_id):'/plans'):'#'+accountOrderId(pass),
+      action:ended?(canRenew?'accessRenew':'browsePlans'):state==='active'?'accessViewSetup':'accessViewOrder'});
+  }
+  const trialTile=trial?{
+    heading:'freeTrial',state:trial.status,name:[trial.plan_name,trial.device].filter(Boolean).join(' · '),expiry:trial.expires_at,
+    copy:({pending:'trialPending',active:'accessTrialReady',declined:'accessTrialDeclined',expired:'accessEnded'})[trial.status],
+    href:'/trial',action:'trialStatus',
+  }:{heading:'freeTrial',copy:boot.trialEnabled?'accessTrialStart':'trialPaused',href:boot.trialEnabled?'/trial':'',action:'requestTrial'};
+  return '<section class="panel stack account-access" id="access" tabindex="-1" aria-labelledby="account-access-title"><header><h2 id="account-access-title">'
+    +label('accessHeading')+'</h2><p class="muted">'+label('accessIntro')+'</p></header><div class="account-access-grid">'
+    +accessTile(passTile)+accessTile(trialTile)+'</div></section>';
+}
+function renderPaymentReceipt(receipt,reference) {
+  const back='<a class="button button-outline" href="'+confirmationHref(reference)+'">'+label('orderConfirmation')+'</a>';
+  if(!receipt) {
+    root.innerHTML='<div class="portal-narrow">'+title(t('receiptTitle'),'STREAMHARBOR TV')+note(t('receiptUnavailable'))+back+'</div>';
+    return;
+  }
+  const row=(key,value)=>'<div><dt>'+label(key)+'</dt><dd>'+value+'</dd></div>';
+  root.innerHTML='<div class="portal-narrow receipt-page stack"><article class="panel stack payment-receipt" id="payment-receipt" aria-labelledby="receipt-heading">'
+    +'<header><p class="eyebrow">STREAMHARBOR TV</p><h1 id="receipt-heading">'+label('receiptTitle')+'</h1></header>'
+    +'<dl class="receipt-facts">'+row('orderReference',refCode(receipt.reference))
+    +(receipt.invoiceReference?row('invoiceReference',refCode(receipt.invoiceReference)):'')
+    +row('accessPass',safe(receipt.planName+' · '+duration(receipt.months)))
+    +row('receiptRecordedAt',accessTime(receipt.paidAt,'UTC'))+'</dl>'
+    +'<div class="receipt-total"><span>'+label('receiptPaidAmount')+'</span><strong>'+safe(toMoney(receipt.amount))+'</strong></div>'
+    +'<p class="receipt-note">'+label('receiptDocumentNote')+'</p></article><div class="receipt-actions portal-links">'
+    +'<button id="print-receipt" class="button" type="button">'+label('receiptPrint')+'</button>'+back+'</div></div>';
+  $('#print-receipt').onclick=()=>window.print();
 }
 async function confirmationPage(attempt=0) {
   if(!boot.user) return authBox();
   const id=query.get('order') || '';
   const {order}=await api('/api/order/confirmation?order='+encodeURIComponent(id));
   const reference=order.reference || order.id;
+  const receipt=paymentReceiptData(order);
+  if(receiptView) return renderPaymentReceipt(receipt,reference);
   const confirmed=['paid','active'].includes(order.status);
+  const expiry=['active','expired'].includes(order.status)?accessTime(order.expires_at):'';
   if(confirmed && sessionStorage.getItem('streamharbor-pending-order')===order.id) {
     if(cartPass()===order.plan_id) setCart('');
     sessionStorage.removeItem('streamharbor-pending-order');
   }
   root.innerHTML='<div class="portal-narrow confirmation-page">'+title(t('orderConfirmation'),'STREAMHARBOR TV',
       confirmed?t('orderConfirmed'):order.status==='pending'?t('checkingPayment'):'')+'<article class="panel stack"><div class="order-head"><h2>'+safe(order.plan_name)
-      +'</h2>'+status(order.status)+'</div><p class="muted">'+safe(duration(order.months))+' · '+safe(day(order.created_at))+'</p>'
-       +'<p>'+refLine('orderReference',reference)+(order.invoice_reference?'<br>'+refLine('invoiceReference',order.invoice_reference):'')+'</p>'
+       +'</h2>'+customerOrderStatus(order.status)+'</div><p class="muted">'+safe(duration(order.months))+' · '+safe(day(order.created_at))+'</p>'
+       +copyableReference('orderReference',reference)
+       +(order.invoice_reference?copyableReference('invoiceReference',order.invoice_reference):'')
+       +(expiry?'<p>'+expiryLabel(order.status)+' <strong>'+expiry+'</strong></p>':'')
+       +(order.status==='paid'?note(t('accessPreparing')):order.status==='expired'?note(t('accessEnded')):'')
        +'<div class="price-summary"><span>'+label('totalPrice')+'</span><strong>'
-       +safe(toMoney(order.amount))+'</strong></div><a class="button" href="/account#orders">'+label('checkAccount')+'</a>'
+        +safe(toMoney(order.amount))+'</strong></div><a class="button" href="/account#'+safe(accountOrderId(order))+'">'
+        +label(order.status==='active'?'accessViewSetup':'accessViewOrder')+'</a>'
+        +(receipt?'<a class="button button-outline" href="'+receiptHref(reference)+'">'+label('receiptTitle')+'</a>':'')
        +'<div class="portal-links"><a class="button button-outline" href="/?chat=1&amp;order='+encodeURIComponent(reference)+'">'+label('chat')+'</a>'
        +whatsappButton(boot.whatsapp,t('waGreeting')+'\n'+t('orderReference')+': '+reference)+'</div>'
       +(order.status==='pending'?'<button class="button button-outline" type="button" id="check-payment">Check again</button>':'')+'</article></div>';
@@ -280,9 +409,9 @@ async function confirmationPage(attempt=0) {
   if(refresh) refresh.onclick=()=>{clearTimeout(orderTimer);confirmationPage().catch(showFatal);};
   if(order.status==='pending' && attempt<8) orderTimer=setTimeout(()=>confirmationPage(attempt+1).catch(showFatal),4000);
 }
-const accountSections=new Set(['#orders','#settings','#review']);
+const accountSections=new Set(['#access','#orders','#settings','#review']);
 function focusAccountSection() {
-  if(locationPath!=='/account' || !accountSections.has(location.hash)) return;
+  if(locationPath!=='/account' || !(accountSections.has(location.hash) || /^#order-[a-z0-9-]{1,36}$/i.test(location.hash))) return;
   const target=document.getElementById(location.hash.slice(1));
   if (!target) return;
   target.scrollIntoView({block:'start'});
@@ -327,24 +456,22 @@ async function account() {
     api('/api/account'),boot.user.role==='customer'?api('/api/account/review').catch(()=>null):null,
   ]);
   const payment=query.get('payment');
-  root.innerHTML=title(t('myAccount'),'STREAMHARBOR TV','Welcome, '+current.user.name+'.')
+  root.innerHTML=title(t('myAccount'),'STREAMHARBOR TV',t('accountWelcome').replace('{name}',()=>current.user.name))
     +(payment==='received'?note('Returned from checkout. Payment status updates after confirmation from Stripe.'):'')
+     +(current.user.role==='customer'?accountAccess(current):'')
     +'<div class="portal-grid account-grid"><section class="panel stack" id="orders" tabindex="-1"><div class="order-head"><h2>'
-    +label('orders')+'</h2><a class="button button-small" href="/#plans">'+label('getPass')+'</a></div><div class="order-list">'
-    +(current.orders.length?current.orders.map(orderCard).join(''):note('No passes yet. Explore the store to choose your first pass.'))
+     +label('orders')+'</h2><a class="button button-small" href="/plans">'+label('browsePlans')+'</a></div><div class="order-list">'
+     +(current.orders.length?current.orders.map(orderCard).join(''):note(t('accessNoOrders')))
     +'</div>'+(current.invoices.length?'<div class="invoice-history stack"><h2>'+label('invoiceHistory')+'</h2>'
-      +current.invoices.map(invoice=>'<article class="order-card"><div class="order-head"><strong>'+safe(invoice.plan_name)+'</strong>'+status(invoice.status)+'</div>'
-        +'<p class="muted">'+refLine('invoiceReference',invoice.id)+' · '+safe(toMoney(invoice.amount))+'</p>'
-        +(invoice.order_reference?'<a class="member-link" href="'+confirmationHref(invoice.order_reference)+'">'
-          +label('orderReference')+': '+refCode(invoice.order_reference)+'</a>':'')
-        +(invoice.status!=='closed'?'<a class="member-link" href="/?chat=1&amp;invoice='+encodeURIComponent(invoice.id)+'">'+label('invoiceChat')+'</a>':'')+'</article>').join('')+'</div>':'')
+      +current.invoices.map(invoiceCard).join('')+'</div>':'')
     +'</section><aside class="panel stack" id="settings" tabindex="-1"><h2>'+label('settings')+'</h2><form class="stack" id="profile">'
     +'<label>'+label('displayName')+'<input name="name" value="'+safe(current.user.name)+'" maxlength="80" required></label>'
      +'<p class="muted">'+safe(current.user.email)+'</p>'
      +(current.user.reference?'<p>'+refLine('customerReference',current.user.reference)+'</p>':'')
      +result+'<button class="button button-outline" type="submit">'+label('save')+'</button></form>'
     +'<div class="portal-links"><a class="button button-small button-outline" href="/?chat=1">'+label('support')+'</a>'
-    +'<a class="button button-small button-outline" href="/trial">'+label('freeTrial')+'</a><a class="button button-small button-outline" href="/help">'+label('helpGuides')+'</a>'
+     +'<a class="button button-small button-outline" href="/help">'+label('helpGuides')+'</a>'
+     +whatsappButton(boot.whatsapp,t('waGreeting'))
     +(current.user.role!=='customer'?'<a class="button button-small" href="/tv/admin">Admin workspace</a>':'')
     +'</div></aside></div>'
     +(boot.user.role==='customer'?'<section class="panel stack account-review" id="review" tabindex="-1">'+(review?'':note(t('reviewsUnavailable')))+'</section>':'');
@@ -355,16 +482,17 @@ async function account() {
 const devices=['Smart TV','Fire TV','Android','iOS','Windows','macOS','Other'];
 async function trialPage() {
   const selected=boot.plans.find(plan=>plan.id===query.get('plan'));
-  if(!boot.user) {
+  if(!boot.user && boot.trialEnabled) {
     root.innerHTML=title(t('freeTrial'),'STREAMHARBOR TV',t('trialTeaser'))+'<div class="panel portal-narrow">'+authFields(authMode,selected?.id)+'</div>';
     bindAuth(authMode,mode=>{authMode=mode;trialPage().catch(showFatal);});return;
   }
-  const {trial}=await api('/api/trial');
-  root.innerHTML=title(t('freeTrial'),'STREAMHARBOR TV',t('trialTeaser'))+'<section class="panel stack portal-narrow">'
-    +(trial?'<div class="order-head"><h2>'+label('trialStatus')+'</h2>'+status(trial.status)+'</div><p class="muted">'+safe(trial.device)+' · '+safe(countryName(trial.country))+(trial.plan_name?' · '+safe(trial.plan_name):'')+'</p>'
-      +(trial.expires_at?'<p>'+label('expires')+' '+safe(new Intl.DateTimeFormat(currentLanguage(),{dateStyle:'medium',timeStyle:'short'}).format(new Date(trial.expires_at)))+'</p>':'')
+  const {trial}=boot.user?await api('/api/trial'):{trial:null};
+  root.innerHTML=title(t('freeTrial'),'STREAMHARBOR TV',trial || !boot.trialEnabled?'':t('trialTeaser'))+'<section class="panel stack portal-narrow">'
+     +(trial?'<div class="order-head"><h2>'+label('trialStatus')+'</h2>'+customerStatus(trial.status)+'</div><p class="muted">'+safe(trial.device)+' · '+safe(countryName(trial.country))+(trial.plan_name?' · '+safe(trial.plan_name):'')+'</p>'
+       +(trial.expires_at?'<p>'+expiryLabel(trial.status)+' '+accessTime(trial.expires_at)+'</p>':'')
       +(trial.note?'<p class="setup-note">'+safe(trial.note)+'</p>':'')+(trial.status==='pending'?note(t('trialPending')):'')
-      :'<form class="stack" id="trial-form"><label>'+label('country')+'<select class="control" name="country" id="trial-country" required><option value="">'+label('countryPick')+'</option>'+regionOptions()+'</select></label>'
+       :!boot.trialEnabled?note(t('trialPaused'))+(!boot.user?'<a class="button button-outline" href="/account">'+label('signIn')+'</a>':'')
+       :'<form class="stack" id="trial-form"><label>'+label('country')+'<select class="control" name="country" id="trial-country" required><option value="">'+label('countryPick')+'</option>'+regionOptions()+'</select></label>'
       +'<label>'+label('selectPass')+'<select class="control" name="planId"><option value="">'+label('freeTrial')+'</option>'
       +boot.plans.map(plan=>'<option value="'+safe(plan.id)+'"'+(plan===selected?' selected':'')+'>'+safe(planName(plan))+'</option>').join('')+'</select></label>'
       +'<label>'+label('devicePick')+'<select class="control" name="device" required>'+devices.map(d=>'<option>'+safe(d)+'</option>').join('')+'</select></label>'
@@ -379,7 +507,8 @@ function regionsPage() {
   root.innerHTML=title(t('regionLineup'),'STREAMHARBOR TV',t('availability'))+'<div class="portal-grid"><section class="panel stack">'
     +'<h2>'+label('countryPick')+'</h2><label class="sr-only" for="region-picker">'+label('country')+'</label><select class="control" id="region-picker"><option value="">'+label('countryPick')+'</option>'
     +regionOptions()+'</select><p id="region-choice" class="notice" role="status"></p><p class="muted">'+label('regionVerify')+'</p>'
-    +'<div class="portal-links"><a class="button" href="/trial">'+label('requestTrial')+'</a><a class="button button-outline" href="/?chat=1">'+label('chat')+'</a></div></section>'
+    +'<div class="portal-links">'+(boot.trialEnabled?'<a class="button" href="/trial">'+label('requestTrial')+'</a>':'')
+    +'<a class="button button-outline" href="/?chat=1">'+label('chat')+'</a></div></section>'
     +'<aside class="panel stack"><h2>'+label('lineupCategories')+'</h2>'
     +(total?'<p class="amount">'+safe(new Intl.NumberFormat(currentLanguage()).format(total))+'+ '+label('channels')+'</p>':'')
     +'<ul class="lineup-list">'+featureKeys.map(key=>'<li>'+label(key)+'</li>').join('')+'</ul></aside></div>';
@@ -424,8 +553,11 @@ function helpPage() {
     +'<div class="admin-layout help-layout"><nav class="panel stack help-menu" aria-label="Setup topics">'
     +helpTopics.map(([id,name])=>'<a href="/help#'+id+'">'+safe(name)+'</a>').join('')+'<a href="#troubleshooting">Troubleshooting</a><a href="/?chat=1">'+label('chat')+'</a></nav>'
     +'<div class="stack"><section class="panel"><h2>Before you start</h2><p class="muted">Check that your pass or trial is active. Open My Account for your setup details and device limit. Confirm the player, connection format and app-store region before buying any separate app.</p></section>'
-    +helpTopics.map(([id,name,steps])=>'<section id="'+id+'" class="panel help-article"><h2>'+safe(name)+'</h2><ol>'
-      +steps.map(step=>'<li>'+safe(step)+'</li>').join('')+'</ol></section>').join('')
+     +helpTopics.map(([id,name,steps])=>{
+       const platformNote=currentLanguage()==='en' && deviceGuideNote(boot.storefront,id);
+       return '<section id="'+id+'" class="panel help-article"><h2>'+safe(name)+'</h2>'+(platformNote?note(platformNote):'')+'<ol>'
+         +steps.map(step=>'<li>'+safe(step)+'</li>').join('')+'</ol></section>';
+     }).join('')
     +'<section class="panel help-article" id="troubleshooting"><h2>Troubleshooting</h2>'
     +'<details><summary>Source or login is rejected</summary><p>Check for extra spaces, the correct source type and an active subscription. Never post login details in a public message.</p></details>'
     +'<details><summary>Playback buffers or stops</summary><p>Test on one device, pause other large downloads, restart the player and router, and try Ethernet or a stronger Wi-Fi connection. Note the error and affected channel.</p></details>'
@@ -446,12 +578,21 @@ function planEdit(plan=null) {
 function supportSettings() {
   const settings=admin.settings;
   const check=(name,label)=>'<label class="check-label"><input type="checkbox" name="'+name+'" '+(settings[name]?'checked':'')+'>'+label+'</label>';
-  return '<form class="panel stack" id="store-support-settings"><h2>Contact and assistance</h2><p class="muted">Changes apply to the store on the next page refresh.</p>'
+  return '<form class="panel stack" id="store-support-settings"><h2>Store settings</h2><p class="muted">Choose what customers can request and how they can reach support.</p>'
+    +'<section class="stack" aria-labelledby="settings-requests-heading"><h3 id="settings-requests-heading">Trials and checkout</h3>'
+    +check('trialEnabled','Accept new free trial requests')+check('invoiceEnabled','Accept new invoice requests')
+    +'<p class="muted">Pausing requests does not change existing trials, invoices or orders.</p>'
+    +'<label>Free trial duration (hours)<input type="number" name="trialHours" min="1" max="168" step="1" value="'+safe(settings.trialHours)+'" required></label>'
+    +'<p class="muted">Duration applies when a trial is activated. Existing expiry dates do not change.</p></section>'
+    +'<section class="stack" aria-labelledby="settings-coverage-heading"><h3 id="settings-coverage-heading">Country coverage</h3>'
+    +'<label>Supported country codes<textarea name="regionCodes" aria-describedby="settings-coverage-tip" maxlength="240" rows="3" spellcheck="false">'
+    +safe(settings.regionCodes)+'</textarea></label><p class="muted" id="settings-coverage-tip">Use up to 40 two-letter codes (e.g. GB, IE, PK), separated by commas or spaces. '
+    +'Leave this blank to use the hosting defaults: '+safe(settings.defaultRegions.join(', '))+'.</p></section>'
+    +'<section class="stack" aria-labelledby="settings-contact-heading"><h3 id="settings-contact-heading">Contact and assistance</h3>'
     +'<label>WhatsApp number<input type="tel" autocomplete="off" name="whatsappNumber" maxlength="30" value="'+safe(settings.whatsappNumber?'+'+settings.whatsappNumber:'')+'"></label>'
     +'<label>Support email (optional)<input type="email" name="supportEmail" maxlength="254" value="'+safe(settings.supportEmail)+'"></label>'
-    +'<label>Free trial duration (hours)<input type="number" name="trialHours" min="1" max="168" step="1" value="'+safe(settings.trialHours)+'" required></label>'
-    +check('whatsappEnabled','Show WhatsApp links')+check('invoiceEnabled','Allow checkout invoice requests')+check('autoAnswers','Enable live-chat automatic answers')
-    +result+'<button class="button" type="submit">Save support settings</button></form>';
+    +check('whatsappEnabled','Show WhatsApp links')+check('autoAnswers','Enable live-chat automatic answers')+'</section>'
+    +result+'<button class="button" type="submit">Save store settings</button></form>';
 }
 function storefrontSettings() {
   const content=admin.settings.storefront;
@@ -469,8 +610,10 @@ function storefrontSettings() {
     +homeScenes.map(scene=>'<option value="'+scene.id+'" '+(scene.id===content.openingScene?'selected':'')+'>'+safe(scene.label)+'</option>').join('')
     +'</select></label>'+field('heroLine1')+field('heroLine2')+field('heroIntro')+'</section>'
     +'<section class="stack"><h3>Experience section</h3>'+field('experienceTitle')+field('experienceIntro')+'</section>'
-    +'<section class="stack"><h3>Device guides</h3><p class="muted">This note appears on the public Devices and Setup guides pages. Do not include access URLs or credentials.</p>'
-    +field('deviceNote')+'</section>'+result+'<button class="button" type="submit">Save site content</button></form>';
+     +'<section class="stack"><h3>Device guides</h3><p class="muted">These notes are public on the Devices and Setup guides pages. Do not include access URLs or credentials.</p>'
+     +field('deviceNote')+'<details><summary>Device-specific setup notes</summary><div class="stack">'
+     +Object.values(deviceGuideFields).map(([key])=>field(key)).join('')+'</div></details></section>'
+     +result+'<button class="button" type="submit">Save site content</button></form>';
 }
 function billingSearch() {
   return '<form class="stack" id="billing-search"><label for="billing-reference">Order, invoice, or customer reference</label>'
@@ -841,8 +984,15 @@ async function staff() {
   };
   onSubmit('#store-support-settings',async(values,form)=>{
     const saved=await api('/api/admin/settings',{whatsappNumber:values.get('whatsappNumber'),supportEmail:values.get('supportEmail'),
-      whatsappEnabled:values.has('whatsappEnabled'),invoiceEnabled:values.has('invoiceEnabled'),autoAnswers:values.has('autoAnswers'),trialHours:Number(values.get('trialHours'))});
-    admin.settings=saved.settings;feedback(form,'Support settings saved.',true);
+      whatsappEnabled:values.has('whatsappEnabled'),invoiceEnabled:values.has('invoiceEnabled'),autoAnswers:values.has('autoAnswers'),
+      trialEnabled:values.has('trialEnabled'),trialHours:Number(values.get('trialHours')),regionCodes:values.get('regionCodes')});
+    admin.settings=saved.settings;
+    boot.trialEnabled=saved.settings.trialEnabled;
+    form.elements.regionCodes.value=saved.settings.regionCodes;
+    form.elements.whatsappNumber.value=saved.settings.whatsappNumber?'+'+saved.settings.whatsappNumber:'';
+    form.elements.supportEmail.value=saved.settings.supportEmail;
+    mountStoreMenu(boot.user,boot.trialEnabled);
+    feedback(form,'Store settings saved. Refresh the storefront to see them.',true);
   });
   onSubmit('#storefront-settings',async(values,form)=>{
     const {storefront}=await api('/api/admin/storefront',Object.fromEntries(values));
@@ -1016,12 +1166,12 @@ async function staff() {
 }
 async function render() {
   translate();
-  mountStoreMenu(boot?.user);
-  if(boot && locationPath!=='/tv/admin') mountWhatsApp(boot.whatsapp);
+  mountStoreMenu(boot?.user,boot?.trialEnabled);
+  if(boot && locationPath!=='/tv/admin') mountWhatsApp(receiptView || (locationPath==='/account' && boot.user)?'':boot.whatsapp);
   clearTimeout(orderTimer);
   updateCart();
   const pageKey=policyKey || ({'/checkout':'prepareInvoice','/tv/admin':'admin','/trial':'freeTrial','/regions':'regionLineup','/help':'helpGuides',
-    '/order-confirmation':'orderConfirmation'})[locationPath] || sitePageTitles[locationPath] || 'myAccount';
+    '/order-confirmation':receiptView?'receiptTitle':'orderConfirmation'})[locationPath] || sitePageTitles[locationPath] || 'myAccount';
   document.title=(pageKey==='admin'?'Admin workspace':t(pageKey))+' · StreamHarbor TV';
   $('#logout').hidden=!boot?.user;
   if(policyKey) return;
@@ -1037,4 +1187,4 @@ async function render() {
 $('#logout').onclick=async()=>{try{await api('/api/logout',{});location.assign('/');}catch(error){showFatal(error);}};
 if(policyKey) await render();
 else mountStoreMenu();
-try { boot=await api('/api/bootstrap');setTrialHours(boot.trialHours);selectedCountry=preferredCountry(boot.regions);await render();if(locationPath==='/checkout') loadRegionRate(); } catch(error) { showFatal(error); }
+try { boot=await api('/api/bootstrap');setTrialHours(boot.trialHours);selectedCountry=preferredCountry(boot.regions);await render();if(locationPath==='/checkout' && boot.invoiceAssistance) loadRegionRate(); } catch(error) { showFatal(error); }

@@ -19,7 +19,7 @@
   <link rel="modulepreload" href="/storefront-content.js">
   <script type="module" src="/app.js"></script>
 </head>
-<body class="cinema">
+<body class="cinema" data-trial-hours="72">
   <svg class="symbol-bank" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M5 19 19 5M7 5h12v12"/></symbol>
@@ -37,6 +37,7 @@
     <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-account" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a6.5 6.5 0 0 1 6.5-6.5h1A6.5 6.5 0 0 1 19 19v1"/></symbol>
     <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12h4l3-6 4 12 3-6h6"/></symbol>
   </svg>
   <a class="skip" href="#main">Skip to content</a>
@@ -75,10 +76,11 @@
             <h1 id="headline"><span id="feature-line1" data-t="sportLine1">Big nights.</span><br><em id="feature-line2" data-t="sportLine2">Bigger screens.</em></h1>
             <p class="feature-lede" id="feature-copy" data-t="sportHero">The atmosphere of match day, the comfort of home. Explore flexible TV passes for the screens you already own.</p>
           </div>
-          <p class="feature-purpose" data-t="storePurpose">StreamHarbor TV lets you compare one-time IPTV passes, find setup guides for compatible devices, and request a free trial. You can browse plans and guides without signing in.</p>
+          <p class="feature-purpose" data-t="storePurpose">StreamHarbor TV lets you compare one-time IPTV passes and browse device guides. No sign-in needed.</p>
           <div class="hero-actions">
             <a class="button" href="#plans"><svg class="icon"><use href="#i-play"/></svg><span data-t="explore">Explore plans</span></a>
-            <a class="button button-outline" href="#experience"><span data-t="whatToWatch">What you can watch</span><svg class="icon"><use href="#i-arrow"/></svg></a>
+            <a class="button button-outline" href="/trial" data-trial-offer><span data-t="planTrial">72-hour free trial</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            <a class="button button-outline" href="#experience" data-trial-fallback hidden><span data-t="whatToWatch">What you can watch</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </div>
           <div class="feature-meta"><span><svg class="icon"><use href="#i-check"/></svg><span data-t="noContract">No long-term contract</span></span><a href="/billing"><svg class="icon"><use href="#i-lock"/></svg><span data-t="assistedBilling">Support-assisted billing</span></a><a href="/regions" id="region-summary"><svg class="icon"><use href="#i-globe"/></svg><span data-t="regionLineup">Countries &amp; lineup</span></a></div>
         </div>
@@ -91,6 +93,34 @@
         </div>
       </div>
     </section>
+    <nav class="wrap home-dashboard" aria-labelledby="home-dashboard-title">
+      <div class="home-dashboard-heading">
+        <div><p class="eyebrow" data-t="homeDashboardKicker">START HERE</p><h2 id="home-dashboard-title" data-t="homeDashboardTitle">Quick access</h2></div>
+        <p data-t="homeDashboardIntro">Plans, setup and support in one place.</p>
+      </div>
+      <div class="home-dashboard-grid">
+        <a class="home-shortcut" id="home-plans-action" href="#plans" aria-labelledby="home-plans-title" aria-describedby="home-plans-copy">
+          <span class="home-shortcut-top" aria-hidden="true"><span class="home-shortcut-icon"><svg class="icon"><use href="#i-grid"/></svg></span><svg class="icon home-shortcut-arrow"><use href="#i-arrow"/></svg></span>
+          <strong id="home-plans-title" data-t="browsePlans">Browse plans</strong>
+          <span class="home-shortcut-copy" id="home-plans-copy" data-t="homePlansCopy">Compare one-time prices and screen limits.</span>
+        </a>
+        <a class="home-shortcut" href="#setup" aria-labelledby="home-setup-title" aria-describedby="home-setup-copy">
+          <span class="home-shortcut-top" aria-hidden="true"><span class="home-shortcut-icon"><svg class="icon"><use href="#i-tv"/></svg></span><svg class="icon home-shortcut-arrow"><use href="#i-arrow"/></svg></span>
+          <strong id="home-setup-title" data-t="navSetup">Device setup</strong>
+          <span class="home-shortcut-copy" id="home-setup-copy" data-t="homeSetupCopy">Find steps for your TV, phone or computer.</span>
+        </a>
+        <a class="home-shortcut" id="home-account-action" href="/account" aria-labelledby="home-account-title" aria-describedby="home-account-copy">
+          <span class="home-shortcut-top" aria-hidden="true"><span class="home-shortcut-icon"><svg class="icon"><use href="#i-account"/></svg></span><svg class="icon home-shortcut-arrow"><use href="#i-arrow"/></svg></span>
+          <strong id="home-account-title" data-t="homeTrackOrder">Track an order</strong>
+          <span class="home-shortcut-copy" id="home-account-copy" data-t="homeGuestCopy">Sign in to check orders and invoices.</span>
+        </a>
+        <a class="home-shortcut" href="/contact" data-chat-open aria-labelledby="home-chat-title" aria-describedby="home-chat-copy">
+          <span class="home-shortcut-top" aria-hidden="true"><span class="home-shortcut-icon"><svg class="icon"><use href="#i-chat"/></svg></span><svg class="icon home-shortcut-arrow"><use href="#i-arrow"/></svg></span>
+          <strong id="home-chat-title" data-t="liveChat">Live chat</strong>
+          <span class="home-shortcut-copy" id="home-chat-copy" data-t="homeChatCopy">Ask about plans, billing or setup.</span>
+        </a>
+      </div>
+    </nav>
     <section class="section wrap editorial-section" id="experience">
       <div class="section-head">
         <div><p class="eyebrow section-index"><span>01 /</span> <span data-t="navExperience">Experience</span></p><h2 id="experience-title" data-t="railTitle">Find your next favorite.</h2></div>
@@ -148,7 +178,7 @@
       </div>
       <div id="plan-grid" class="plan-grid" aria-live="polite"><p class="notice" data-t="loading">Loading plans…</p></div>
       <div class="pricing-foot"><svg class="icon"><use href="#i-lock"/></svg><p data-t="pricingFoot">One upfront price in EUR. Check your device compatibility before buying.</p><a href="#setup" data-t="navSetup">Device setup</a></div>
-      <div class="trial-strip"><div><h3 data-t="tryFirst">Try it on your own screen.</h3><p data-t="trialTeaser">Request a 72-hour free trial. No card needed. The timer starts at activation.</p></div><a class="button button-outline" href="/trial" data-t="requestTrial">Request free trial</a></div>
+      <div class="trial-strip" data-trial-offer><div><h3 data-t="tryFirst">Try it on your own screen.</h3><p data-t="trialTeaser">Request a 72-hour free trial. No card needed. The timer starts at activation.</p></div><a class="button button-outline" href="/trial" data-t="requestTrial">Request free trial</a></div>
       <details class="compare-panel" id="comparison" hidden>
         <summary><span data-t="compare">Compare passes</span></summary>
         <div class="table-wrap" id="comparison-table"></div>
@@ -181,7 +211,7 @@
       <div class="primer-grid">
         <article><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><h3 data-t="primerBillingTitle">One payment, no renewal</h3><p data-t="primerBillingBody">See the full EUR quote before talking to our team. Prepare an invoice in Live Chat or WhatsApp.</p><a href="/billing" data-t="billingGuide">Invoice and billing guide</a></article>
         <article><svg class="icon" aria-hidden="true"><use href="#i-tv"/></svg><h3 data-t="primerDeviceTitle">Start with the device you own</h3><p data-t="primerDeviceBody">Check that your screen and player are compatible. Setup instructions appear in your account after activation.</p><a href="/streaming-checklist" data-t="checklistPage">Streaming checklist</a></article>
-        <article><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><h3 data-t="primerSupportTitle">Ask before you commit</h3><p data-t="primerSupportBody">Ask about a device or regional programming, or request a free trial before buying a pass.</p><a href="/trial" data-t="requestTrial">Request free trial</a></article>
+        <article><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><h3 data-t="primerSupportTitle">Ask before you commit</h3><p data-t="primerSupportBody">Ask about your device or regional programming before buying a pass.</p><a href="/contact" data-t="contactPage">Contact support</a></article>
       </div>
     </section>
     <section class="section faq wrap" id="faq">
@@ -212,7 +242,7 @@
   <footer class="footer">
     <div class="wrap footer-columns">
       <div><a class="brand" href="/" aria-label="StreamHarbor TV home"><img src="/mark.svg" width="32" height="32" alt=""><span>StreamHarbor <span class="brand-tv">TV</span></span></a><p>© <span id="year">2026</span> StreamHarbor TV</p></div>
-      <nav aria-label="Explore"><a href="/plans" data-t="navPlans">Plans</a><a href="/how-it-works" data-t="howPage">How it works</a><a href="/trial" data-t="freeTrial">Free trial</a><a href="/regions" data-t="regionLineup">Countries &amp; lineup</a></nav>
+      <nav aria-label="Explore"><a href="/plans" data-t="navPlans">Plans</a><a href="/how-it-works" data-t="howPage">How it works</a><a href="/trial" data-t="freeTrial" data-trial-offer>Free trial</a><a href="/regions" data-t="regionLineup">Countries &amp; lineup</a></nav>
       <nav aria-label="Support"><a href="/account" data-t="myAccount">My account</a><a href="/devices" data-t="devicesPage">Compatible devices</a><a href="/billing" data-t="billingGuide">Invoice and billing guide</a><a href="/faq" data-t="faqPage">FAQ</a><a href="/contact" data-t="contactPage">Contact support</a><a data-whatsapp target="_blank" rel="noopener noreferrer" data-t="whatsapp" hidden>WhatsApp</a></nav>
       <nav aria-label="Policies"><a href="/about" data-t="aboutPage">About StreamHarbor TV</a><a href="/terms" data-t="terms">Terms of service</a><a href="/privacy" data-t="privacy">Privacy policy</a><a href="/refunds" data-t="refundPolicy">Refund policy</a></nav>
     </div>

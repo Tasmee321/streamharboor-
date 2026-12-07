@@ -1,4 +1,4 @@
-import { homeScenes } from '../public/storefront-content.js';
+import { deviceGuideNote, homeScenes } from '../public/storefront-content.js';
 import { policies } from './policies.js';
 
 const brand = 'StreamHarbor TV';
@@ -6,6 +6,8 @@ const summary = 'StreamHarbor TV offers one-time IPTV passes for compatible smar
 const escapeMarkup = (value) => value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const absolute = (path,base) => new URL(path,base).href;
 const euros = (plan) => (plan.amount/100).toFixed(2);
+const trialPaused='New free trial requests are currently paused. Existing trials and requests are not affected.';
+const invoicesPaused='New invoice requests are currently paused. Contact support if you already have an invoice.';
 function staticPlans(plans) {
   return plans.map(plan=>'<article class="plan"><p class="eyebrow">'+plan.months+' month'+(plan.months===1?'':'s')
     +'</p><h3>'+escapeMarkup(plan.name)+'</h3><p class="amount">€'+euros(plan)
@@ -75,14 +77,26 @@ const guides={
 };
 
 function guideSections(route,settings) {
-  const entries=route==='/trial'?[
+  const entries=route==='/trial' && settings.trialEnabled===false?[
+    ['Check an existing trial',trialPaused,'/account','Open My Account'],
+    ['Need help?','Contact support if you have a question about an existing trial.','/contact','Contact support'],
+  ]:route==='/trial'?[
     ['How long is the trial?',`The free trial lasts ${settings.trialHours || 72} hours from approval. One request is allowed per account and no credit card is needed.`,'/devices','Check supported devices'],
     ['How to start','Sign in, choose a compatible device and request a trial. Check My Account for the decision and setup instructions.','/account','Open My Account'],
-  ]:guides[route];
+  ]:guides[route]?.map(entry=>{
+    if(entry[2]==='/trial' && settings.trialEnabled===false) return [entry[0],trialPaused,'/trial','View trial status'];
+    if(entry[2]==='/checkout' && settings.invoiceEnabled===false) return ['Invoice availability',invoicesPaused,'/contact','Contact support'];
+    if(route==='/faq' && entry[2]==='/billing' && settings.invoiceEnabled===false) return [entry[0],invoicesPaused,'/billing','Billing guide'];
+    return entry;
+  });
   const deviceNote=['/devices','/help'].includes(route) && settings.storefront?.deviceNote;
   return (deviceNote?'<p class="notice">'+escapeMarkup(deviceNote)+'</p>':'')+(entries?'<div class="details-grid">'
-    +entries.map(([heading,copy,path,label,id])=>'<section class="panel detail-tile"'+(id?' id="'+id+'"':'')+'><h2>'+escapeMarkup(heading)
-      +'</h2><p class="muted">'+escapeMarkup(copy)+'</p><a class="checkout-return" href="'+path+'">'+escapeMarkup(label)+'</a></section>').join('')
+    +entries.map(([heading,copy,path,label,id])=>{
+      const platformNote=deviceGuideNote(settings.storefront,route==='/devices'?path.split('#')[1]:id);
+      return '<section class="panel detail-tile"'+(id?' id="'+id+'"':'')+'><h2>'+escapeMarkup(heading)
+        +'</h2><p class="muted">'+escapeMarkup(copy)+'</p>'+(platformNote?'<p class="notice">'+escapeMarkup(platformNote)+'</p>':'')
+        +'<a class="checkout-return" href="'+path+'">'+escapeMarkup(label)+'</a></section>';
+    }).join('')
     +'</div>':'');
 }
 
@@ -134,11 +148,18 @@ export function renderPublicHtml(html,route,base,pages,{plans=[],settings={},rev
       description:summary,url:absolute('/plans',base),offers:plans.map(plan=>({ '@type':'Offer',name:plan.name,
         price:euros(plan),priceCurrency:'EUR',url:absolute('/plans',base) })) });
     const schema=JSON.stringify({ '@context':'https://schema.org','@graph':graph }).replaceAll('<','\\u003c');
-    const enhanced=homeFeature(html,settings).replace('</head>',()=>links+'  <script type="application/ld+json">'+schema+'</script>\n</head>')
+    const trialHours=Number.isInteger(settings.trialHours)?settings.trialHours:72;
+    let enhanced=homeFeature(html,settings).replace('</head>',()=>links+'  <script type="application/ld+json">'+schema+'</script>\n</head>')
+      .replace('data-trial-hours="72"','data-trial-hours="'+trialHours+'"')
+      .replace('data-t="planTrial">72-hour','data-t="planTrial">'+trialHours+'-hour')
+      .replace('data-t="trialTeaser">Request a 72-hour','data-t="trialTeaser">Request a '+trialHours+'-hour')
       .replace('<!-- customer reviews -->',()=>reviewCards(reviews));
+    if(settings.trialEnabled===false) enhanced=enhanced.replace(/ data-trial-offer(?=[ >])/g,' data-trial-offer hidden')
+      .replace('data-trial-fallback hidden','data-trial-fallback');
     return plans.length ? enhanced.replace('<p class="notice" data-t="loading">Loading plans…</p>',()=>staticPlans(plans)) : enhanced;
   }
-  const [title,description]=pages.get(route).map(escapeMarkup);
+  const [title,defaultDescription]=pages.get(route).map(escapeMarkup);
+  const description=route==='/trial' && settings.trialEnabled===false?escapeMarkup(trialPaused):defaultDescription;
   return html
     .replace('<title>StreamHarbor TV — Account</title>',()=>'<title>'+title+' · '+brand+'</title>')
     .replace('<meta name="robots" content="noindex">',()=>'<meta name="description" content="'+description+'">')

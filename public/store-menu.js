@@ -7,6 +7,7 @@ const paths={
   devices:['/#setup','M3 4h18v13H3zM8 21h8m-4-4v4'],
   reviews:['/#customer-reviews','m12 3 2.7 5.7 6.3.8-4.6 4.4 1.2 6.3-5.6-3-5.6 3 1.2-6.3L3 9.5l6.3-.8z'],
   account:['/account','M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2'],
+  access:['/account#access','M4 5h16v12H4zM12 17v4m-4 0h8m-6-12 2 2 4-4'],
   orders:['/account#orders','M7 7V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2M4 7h16v14H4z'],
   settings:['/account#settings','M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4'],
   admin:['/tv/admin','M12 3l8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6z'],
@@ -22,7 +23,7 @@ function item(key,translation) {
   return '<a href="'+href+'"'+(current?' aria-current="page"':'')+'>'+icon(path)+'<span>'+label(translation)+'</span>'
     +'<svg class="drawer-arrow" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 6 6 6-6 6"/></svg></a>';
 }
-export function mountStoreMenu(user) {
+export function mountStoreMenu(user,trialEnabled=true) {
   const trigger=document.querySelector('#menu-button');
   if (!trigger) return;
   let dialog=document.querySelector('#store-drawer');
@@ -44,9 +45,12 @@ export function mountStoreMenu(user) {
     +label('storeMenu')+'</h2></div><button type="button" class="drawer-close" data-close-drawer autofocus aria-label="'+label('dismiss')+'">'
     +icon('m6 6 12 12M18 6 6 18')+'</button></header><nav aria-label="'+label('storeMenu')+'">'
     +'<section aria-labelledby="drawer-explore"><h3 id="drawer-explore">'+label('drawerBrowse')+'</h3>'
-    +item('home','drawerHome')+item('experience','navExperience')+item('plans','navPlans')+item('devices','navSetup')+item('reviews','reviewsTitle')+item('trial','freeTrial')+'</section>'
+    +item('home','drawerHome')+item('experience','navExperience')+item('plans','navPlans')+item('devices','navSetup')+item('reviews','reviewsTitle')
+    +(trialEnabled?item('trial','freeTrial'):'')+'</section>'
     +'<section aria-labelledby="drawer-account"><h3 id="drawer-account">'+label('myAccount')+'</h3>'+item('account',user?'myAccount':'signIn')
-    +item('orders','orders')+item('settings','drawerSettings')+(user && user.role!=='customer'?item('admin','adminWorkspace'):'')+'</section>'
+    +(user?.role==='customer'?item('access','accessHeading'):'')
+    +item('orders','orders')+item('settings','drawerSettings')+(!trialEnabled && user?item('trial','trialStatus'):'')
+    +(user && user.role!=='customer'?item('admin','adminWorkspace'):'')+'</section>'
     +'<section aria-labelledby="drawer-support"><h3 id="drawer-support">'+label('support')+'</h3>'+item('help','contactPage')+item('liveChat','liveChat')+'</section></nav>'
     +(user?'<button type="button" class="button button-outline drawer-signout">'+label('signOut')+'</button><p class="status-text" role="status"></p>':'')+'</div>';
   const signout=dialog.querySelector('.drawer-signout');

@@ -1,11 +1,15 @@
 import { api, t, translate, setLanguage, currentLanguage, languagePreference, toMoney, duration, streams, planName, safe, preferredCountry, regionRate, estimate, setTrialHours } from './i18n.js';
-import { cartPass, setCart, updateCart, whatsappHref } from './site-pages.js';
+import { cartKey, cartPass, setCart, updateCart, whatsappHref } from './site-pages.js';
 import { mountStoreMenu } from './store-menu.js';
 import { homeScenes as scenes } from './storefront-content.js';
 
 const $ = (selector) => document.querySelector(selector);
 const icon = (name) => '<svg aria-hidden="true" class="icon"><use href="#i-'+name+'"/></svg>';
 let plans, user, whatsapp='', channelCount=0, planError=false, priceMode='total', localQuote=null, regions=[], requestedCountry='', rateVersion=0;
+let trialEnabled=!document.querySelector('[data-trial-offer]')?.hidden, invoiceEnabled=true;
+setTrialHours(Number(document.body.dataset.trialHours));
+const planTrialLink=plan=>trialEnabled
+  ?'<a class="member-link trial-link" href="/trial?plan='+encodeURIComponent(plan.id)+'">'+safe(t('planTrial'))+'</a>':'';
 const billboard=$('.billboard');
 const openingScene=Number(billboard.dataset.scene) || 0;
 const sceneCopy=['#feature-kicker','#feature-line1','#feature-line2','#feature-copy'].map($);
@@ -91,11 +95,13 @@ function openPlan(id) {
   $('#plan-details').innerHTML='<p class="eyebrow plan-length">'+safe(duration(plan.months))+'</p><h2 id="plan-dialog-heading">'+safe(planName(plan))+'</h2>'
     +'<div class="price-summary"><span>'+safe(t('dueToday'))+'</span><strong>'+safe(toMoney(plan.amount))+'</strong></div>'
     +(estimate(plan.amount,localQuote)?'<p class="local-amount">'+safe(t('approxPrice')+' '+estimate(plan.amount,localQuote))+'</p>':'')
-    +'<ul class="plan-features">'+[streams(plan.connections),t('guide'),t('noAutoRenew'),t('couponAtCheckout')].map(value=>'<li>'+icon('check')+safe(value)+'</li>').join('')
-    +'</ul><button class="button" type="button" id="add-cart-plan">'+safe(t(cartPass()&&cartPass()!==plan.id?'replaceCart':'addCart'))+icon('arrow')+'</button>'
-    +'<a class="button button-outline plan-direct" href="/checkout?plan='+encodeURIComponent(plan.id)+'">'+safe(t('prepareInvoice'))+'</a>'
-    +'<a class="member-link trial-link" href="/trial?plan='+encodeURIComponent(plan.id)+'">'+safe(t('planTrial'))+'</a>';
-  $('#add-cart-plan').onclick=()=>{setCart(plan.id);location.assign('/cart');};
+    +'<ul class="plan-features">'+[streams(plan.connections),t('guide'),t('noAutoRenew'),...(invoiceEnabled?[t('couponAtCheckout')]:[])].map(value=>'<li>'+icon('check')+safe(value)+'</li>').join('')
+    +'</ul>'+(invoiceEnabled?'<button class="button" type="button" id="add-cart-plan">'+safe(t(cartPass()&&cartPass()!==plan.id?'replaceCart':'addCart'))+icon('arrow')+'</button>'
+      +'<a class="button button-outline plan-direct" href="/checkout?plan='+encodeURIComponent(plan.id)+'">'+safe(t('prepareInvoice'))+'</a>'
+      :'<p class="notice">'+safe(t('invoicesPaused'))+'</p><a class="button button-outline" href="/?chat=1">'+safe(t('contactPage'))+'</a>')
+    +planTrialLink(plan);
+  const add=$('#add-cart-plan');
+  if(add) add.onclick=()=>{setCart(plan.id);location.assign('/cart');};
   planGrid.querySelector('[data-pass-card="'+CSS.escape(id)+'"]').classList.add('selected');
   planDialog.showModal();
 }
@@ -128,13 +134,29 @@ function renderPlans() {
       +'</p><ul class="plan-features">'+features.map(v=>'<li>'+icon('check')+safe(v)+'</li>').join('')
       +(savings>0?'<li class="plan-saving">'+icon('check')+safe(t('savings').replace('{percent}',String(savings)))+'</li>':'')
       +'</ul><button type="button" data-open-plan aria-haspopup="dialog" aria-label="'+safe(t('viewPlan')+' · '+planName(plan))+'" class="button'+(best?'':' button-outline')+'">'
-      +safe(t('viewPlan'))+icon('arrow')+'</button><a class="member-link trial-link" href="/trial?plan='+encodeURIComponent(plan.id)+'">'+safe(t('planTrial'))+'</a></article>';
+      +safe(t('viewPlan'))+icon('arrow')+'</button>'+planTrialLink(plan)+'</article>';
   }).join('');
   compareTable(featured);
 }
+function renderHomeShortcuts() {
+  const savedId=invoiceEnabled && plans?.length ? cartPass() : '';
+  const savedPass=savedId && plans.find(plan=>plan.id===savedId);
+  const plansLink=$('#home-plans-action');
+  plansLink.href=savedPass?'/cart':'#plans';
+  plansLink.classList.toggle('resume-cart',Boolean(savedPass));
+  $('#home-plans-title').textContent=t(savedPass?'homeOpenCart':'browsePlans');
+  $('#home-plans-copy').textContent=savedPass?planName(savedPass)+' · '+toMoney(savedPass.amount):t(plans?.length===0?'noPlans':'homePlansCopy');
+  const isCustomer=user?.role==='customer';
+  $('#home-account-action').href=isCustomer?'/account#access':'/account';
+  $('#home-account-title').textContent=t(isCustomer?'accessHeading':user?'myAccount':'homeTrackOrder');
+  $('#home-account-copy').textContent=t(isCustomer?'accessIntro':user?'homeAccountCopy':'homeGuestCopy');
+}
 function applyLanguage() {
   translate();
-  mountStoreMenu(user);
+  renderHomeShortcuts();
+  mountStoreMenu(user,trialEnabled);
+  for(const offer of document.querySelectorAll('[data-trial-offer]')) offer.hidden=!trialEnabled;
+  for(const fallback of document.querySelectorAll('[data-trial-fallback]')) fallback.hidden=trialEnabled;
   for(const link of document.querySelectorAll('[data-account-link]')){
     link.dataset.t=user?'myAccount':'signIn';
     link.textContent=t(link.dataset.t);
@@ -193,6 +215,12 @@ function chatView(mode) {
 }
 for(const button of document.querySelectorAll('[data-chat-view]')) button.onclick=()=>chatView(button.dataset.chatView);
 const countBadge=$('#chat-unread'), chatButton=$('#chat-fab'), toast=$('#chat-toast');
+if('IntersectionObserver' in window) {
+  // Keep the floating launcher from covering the shortcut cards on smaller screens.
+  new IntersectionObserver(([entry])=>{
+    chatButton.classList.toggle('shortcuts-in-view',entry.isIntersecting);
+  },{rootMargin:'0px 0px -70px 0px'}).observe($('.home-dashboard-grid'));
+}
 let unreadCount=0, toastTimer, observedUnread=false;
 function hideToast(){toast.hidden=true;clearTimeout(toastTimer);}
 $('#dismiss-chat-toast').onclick=hideToast;
@@ -331,11 +359,21 @@ $('#chat-wa-toggle').onclick=()=>{
   paintChatControls();
   if(waExpanded) $('#chat-wa-panel a').focus();
 };
-for (const button of document.querySelectorAll('[data-chat-open]')) button.onclick=()=>{
-  if (dialog.open) return;
-  hideToast();chatView(unreadCount || lastMessages.length?'messages':'topics');
-  dialog.showModal();renderMessages(lastMessages,true);refreshChat();poll=setInterval(refreshChat,2500);
-};
+for (const opener of document.querySelectorAll('[data-chat-open]')) {
+  if(typeof dialog.showModal!=='function') continue;
+  const isLink=opener instanceof HTMLAnchorElement;
+  opener.setAttribute('aria-haspopup','dialog');
+  opener.setAttribute('aria-controls',dialog.id);
+  opener.onclick=event=>{
+    if(isLink) {
+      if(event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+    }
+    if (dialog.open) return;
+    hideToast();chatView(unreadCount || lastMessages.length?'messages':'topics');
+    dialog.showModal();renderMessages(lastMessages,true);refreshChat();poll=setInterval(refreshChat,2500);
+  };
+}
 $('#chat-close').onclick=()=>dialog.close();
 dialog.addEventListener('click',event=>{
   if(event.target!==dialog) return;
@@ -368,6 +406,12 @@ if(chatQuery.has('chat')){
 }
 applyLanguage();
 updateCart();
+window.addEventListener('storage',event=>{
+  if(event.key===cartKey || event.key===null) renderHomeShortcuts();
+});
+window.addEventListener('pageshow',event=>{
+  if(event.persisted) {updateCart();renderHomeShortcuts();}
+});
 setInterval(checkUnread,12000);
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) sendTyping(false);
@@ -377,7 +421,7 @@ document.addEventListener('visibilitychange',()=>{
 checkUnread();
 $('#language').addEventListener('change',()=>paintUnread(unreadCount));
 try {
-  const boot=await api('/api/bootstrap');({plans,user,channelCount,regions,whatsapp}=boot);
+  const boot=await api('/api/bootstrap');({plans,user,channelCount,regions,whatsapp,trialEnabled,invoiceAssistance:invoiceEnabled}=boot);
   if(boot.guestChat) rememberConversation();
   automaticReplies=boot.autoAnswers!==false;
   setTrialHours(boot.trialHours);

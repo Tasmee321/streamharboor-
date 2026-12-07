@@ -4,9 +4,9 @@ const routes=[
     'Senden Sie Ihre Bestellnummer und eine kurze Beschreibung. Teilen Sie keine Kartendaten.',
     'Envoyez votre numéro de commande et décrivez le problème. Ne partagez pas vos données de carte.']],
   ['invoice',/\b(invoice|receipt|billing|facture|re[çc]u|rechnung|quittung|whatsapp|bill chahiye)\b/u,'/contact','Contact support',[
-    'Choose your pass and select Prepare invoice. You’ll get a reference to use in Live Chat or WhatsApp; no payment is taken on the site.',
-    'Wählen Sie einen Pass und bereiten Sie eine Rechnung vor. Nutzen Sie Ihre Referenz im Live-Chat oder per WhatsApp. Es erfolgt keine Online-Zahlung.',
-    'Choisissez un pass et préparez une facture. Utilisez la référence dans le chat ou sur WhatsApp. Aucun paiement n’est pris en ligne.']],
+    'Choose your pass and select Prepare invoice. You’ll get a reference to use in Live Chat{whatsapp}; no payment is taken on the site.',
+    'Wählen Sie einen Pass und bereiten Sie eine Rechnung vor. Nutzen Sie Ihre Referenz im Live-Chat{whatsapp}. Es erfolgt keine Online-Zahlung.',
+    'Choisissez un pass et préparez une facture. Utilisez la référence dans le chat{whatsapp}. Aucun paiement n’est pris en ligne.']],
   ['trial',/\b(trials?|trails?|try (?:it )?(?:for )?free|free (?:test|demo|preview)|essai|probeabo|testangebot|testzugang|aazma)\b/u,'/trial','Request a trial',[
     'The free trial lasts {duration} from activation and is limited to one per account. No card is required. Sign in and choose your country and device on the trial page. You can select a pass to try. Check your account for the status and setup instructions.',
     'Der kostenlose Test dauert ab Freischaltung {duration}. Pro Konto ist ein Test möglich, ohne Karte. Melden Sie sich an und wählen Sie Land und Gerät; ein Pass ist optional. Status und Einrichtung stehen in Ihrem Konto.',
@@ -129,20 +129,31 @@ function countriesAnswer(index,regions) {
   ][index];
   return {topic:'countries',href:'/regions',label:['Countries and lineup','Länder und Programm','Pays et programmation'][index],body};
 }
-function routeAnswer(route,index,trialHours) {
+function routeAnswer(route,index,{trialHours=72,trialEnabled=true,invoiceEnabled=true,whatsappEnabled=true}) {
   const [topic,,href,label,answers]=route;
-  const body=topic==='trial'?answers[index].replace('{duration}',hourFormats[index].format(trialHours)):answers[index];
+  if(topic==='trial' && !trialEnabled) return {topic,href,label:['View trial status','Teststatus prüfen','Voir le statut de l’essai'][index],body:[
+    'New free trial requests are currently paused. If you already requested a trial, sign in to check your status and setup.',
+    'Neue Testanfragen sind derzeit pausiert. Melden Sie sich an, um den Status und die Einrichtung eines bereits angefragten Tests zu sehen.',
+    'Les nouvelles demandes d’essai sont en pause. Connectez-vous pour consulter le statut et la configuration d’un essai déjà demandé.',
+  ][index]};
+  if((topic==='invoice' || topic==='coupon') && !invoiceEnabled) return {topic,href:'/contact',label:['Contact support','Support kontaktieren','Contacter l’assistance'][index],body:[
+    'New invoice requests are currently paused. If you already have an invoice, share its reference in Live Chat for help.',
+    'Neue Rechnungsanfragen sind derzeit pausiert. Wenn Sie schon eine Rechnung haben, nennen Sie dem Support im Live-Chat die Referenz.',
+    'Les nouvelles demandes de facture sont en pause. Si vous avez déjà une facture, communiquez sa référence dans le chat.',
+  ][index]};
+  const body=topic==='trial'?answers[index].replace('{duration}',hourFormats[index].format(trialHours))
+    :answers[index].replace('{whatsapp}',whatsappEnabled?[' or WhatsApp',' oder per WhatsApp',' ou sur WhatsApp'][index]:'');
   return {topic,href,label:index===0?label:index===1?'Anleitung öffnen':'Voir le guide',body};
 }
 export const supportTopicQuestion=(topic,language)=>quickQuestions.get(topic)?.[locale(language)];
-export function supportTopicAnswer(topic,language,{regions=[],trialHours=72}={}) {
+export function supportTopicAnswer(topic,language,{regions=[],...settings}={}) {
   if(!quickQuestions.has(topic)) return null;
   const index=locale(language);
-  return topic==='countries'?countriesAnswer(index,regions):routeAnswer(byTopic.get(topic),index,trialHours);
+  return topic==='countries'?countriesAnswer(index,regions):routeAnswer(byTopic.get(topic),index,settings);
 }
 const countryListQuestion=/\b(?:co+untries|(?:supported|which|what) co+untry|co+untry (?:list|coverage|availability)|l[äa]nder(?:liste)?|(?:quel|quels) pays|pays (?:pris en charge|disponibles)|mulk|mumalik|coverage(?: area)?)\b/u;
 const localAvailabilityQuestion=/\b(?:(?:available|supported|work(?:s|ing)?|use|watch|offer)(?:\s+(?:it|this|the service|streamharbor(?: tv)?))?\s+(?:in|from|outside)\s+|(?:me|mei|mein|main|mai|ma|se)\s+(?:available|supported|chal\s*(?:ta|ti|e|ay)(?:\s*g[ai])?)\b|(?:disponible|fonctionne)\s+en\s+|(?:verfügbar|funktioniert)\s+in\s+)/u;
-export function answerSupport(message,language,{regions=[],trialHours=72}={}) {
+export function answerSupport(message,language,{regions=[],...settings}={}) {
   const key=String(message).normalize('NFKC').toLowerCase().trim();
   const index=locale(language);
   if (/\b(?:human|live agent|(?:speak|talk) (?:to|with) (?:an? )?(?:person|agent|human|the team)|agent se baat|mit einem menschen|parler [àa] (?:une? )?(?:personne|conseiller))\b/u.test(key)) {
@@ -158,7 +169,7 @@ export function answerSupport(message,language,{regions=[],trialHours=72}={}) {
     ][index]};
   }
   if(regions.length && (!route || route[0]==='lineup') && localAvailabilityQuestion.test(key)) return countriesAnswer(index,regions);
-  if(route) return routeAnswer(route,index,trialHours);
+  if(route) return routeAnswer(route,index,settings);
   if (/^(?:(?:hi|hii+|hello|hey|salaam|salam|assal[aā]m(?:u|o)?[\s-]*(?:alaikum|al[aā]ykum)|good (?:morning|afternoon|evening)|how are you|how r u|k[ae]isay ho|hallo|guten tag|bonjour|bonsoir|salut|ça va)[\s!,.?]*)+$/u.test(key)) {
     return simple('greeting',greetings[index]);
   }

@@ -18,6 +18,15 @@ export const homeScenes=[
     'Find music and cultural programming that fits your evening. Lineups vary by region.'),
 ];
 
+export const deviceGuideFields={
+  android:['deviceAndroidNote','Android and Google TV'],
+  fire:['deviceFireNote','Amazon Fire TV'],
+  smart:['deviceSmartNote','Samsung, LG and other smart TVs'],
+  ios:['deviceAppleNote','iPhone, iPad and Apple TV'],
+  desktop:['deviceDesktopNote','Windows and macOS'],
+};
+export const deviceGuideNote=(content,device)=>Object.hasOwn(deviceGuideFields,device)?content?.[deviceGuideFields[device][0]] || '':'';
+
 export const storefrontCopyFields={
   heroLine1:['Headline, first line',34],
   heroLine2:['Headline, second line',34],
@@ -25,6 +34,7 @@ export const storefrontCopyFields={
   experienceTitle:['Experience heading',56],
   experienceIntro:['Experience description',220],
   deviceNote:['Public device setup note',240],
+  ...Object.fromEntries(Object.values(deviceGuideFields).map(([key,label])=>[key,[label+' setup note',280]])),
 };
 
 export function normalizeStorefront(value) {

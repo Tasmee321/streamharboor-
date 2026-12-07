@@ -22,8 +22,24 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const trialDevices = new Set(['Smart TV','Fire TV','Android','iOS','Windows','macOS','Other']);
 const phonePattern=/^[1-9][0-9]{7,14}$/;
 const normalizePhone=value=>typeof value==='string'?value.trim().replace(/[+()\s-]/g,''):'';
+const defaultRegionList='DE,IE,GB,US,CA,FR,PK,AE';
+const regionLimit=40;
+const countryCodes=new Set((
+  'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ '+
+  'CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR '+
+  'GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP '+
+  'KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ '+
+  'NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ '+
+  'TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
+).split(' '));
+function parseRegionCodes(value) {
+  if(typeof value!=='string' || value.length>240) return null;
+  if(!value.trim()) return [];
+  const codes=[...new Set(value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean))];
+  return codes.length && codes.length<=regionLimit && codes.every(code=>countryCodes.has(code))?codes:null;
+}
 const publicPages = new Map([
-  ['/billing',['Invoice and billing guide','Compare passes, prepare an invoice quote, and continue with support on Live Chat or WhatsApp. No online payment is taken.']],
+  ['/billing',['Invoice and billing guide','Compare passes and learn how invoicing, offline payment and activation work. No online payment is taken.']],
   ['/streaming-checklist',['Streaming checklist','Check your device, region and setup before requesting a StreamHarbor TV pass.']],
   ['/plans',['IPTV passes and pricing','Compare StreamHarbor TV pass durations, estimated local prices and simultaneous stream limits.']],
   ['/devices',['Devices and compatibility','Find setup steps and compatibility checks for Smart TVs, Fire TV, phones, tablets and computers.']],
@@ -43,7 +59,7 @@ const staticFiles = new Map([
   ...[...publicPages.keys()].map(route=>[route,'portal.html']),
   ['/styles.css','styles.css'], ['/cinema.css','cinema.css'], ['/app.js','app.js'], ['/portal.js','portal.js'], ['/i18n.js','i18n.js'],
   ['/site-pages.js','site-pages.js'], ['/auth.js','auth.js'], ['/whatsapp.js','whatsapp.js'], ['/store-menu.js','store-menu.js'],
-  ['/storefront-content.js','storefront-content.js'],
+  ['/storefront-content.js','storefront-content.js'], ['/payment-receipt.js','payment-receipt.js'],
   ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'], ['/favicon.png','favicon.png'],
   ['/media/hero.webp','media/hero.webp'], ['/media/sports.webp','media/sports.webp'],
   ['/media/films.webp','media/films.webp'], ['/media/world.webp','media/world.webp'], ['/mark.svg','mark.svg'],
@@ -117,9 +133,9 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const base = deploymentOrigin(env);
   const local = !isProduction(env) && loopback(base.hostname);
   const secure = base.protocol === 'https:';
-  const regions=[...new Set((env.REGIONS || 'DE,IE,GB,US,CA,FR,PK,AE').split(',').map(value=>value.trim().toUpperCase()).filter(value=>/^[A-Z]{2}$/.test(value)))].slice(0,40);
+  const defaultRegions=[...new Set((env.REGIONS || defaultRegionList).split(',').map(value=>value.trim().toUpperCase()).filter(value=>/^[A-Z]{2}$/.test(value)))].slice(0,regionLimit);
   const channelCount=Number(env.VERIFIED_CHANNEL_COUNT || 0);
-  if (!regions.length || !Number.isSafeInteger(channelCount) || channelCount<0 || channelCount>1000000) throw new Error('Invalid regional configuration.');
+  if (!defaultRegions.length || !Number.isSafeInteger(channelCount) || channelCount<0 || channelCount>1000000) throw new Error('Invalid regional configuration.');
   const { stripe: configuredStripe, smtp: configuredMail, google } = integrations(env, base);
   const smtp=mailClient ?? configuredMail;
   const stripe = stripeClient ?? configuredStripe;
@@ -144,6 +160,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const emailAuth=createEmailAuth({db,smtp,budget,from:env.MAIL_FROM,base,requireOk,welcome});
   async function storeSettings() {
     const stored=Object.fromEntries((await db.prepare('SELECT key,value FROM store_settings').all()).map(row=>[row.key,row.value]));
+    const overrideRegions=parseRegionCodes(stored.regionCodes) || [];
     let storefront;
     try { storefront=normalizeStorefront(JSON.parse(stored.storefront || '{}')); } catch { /* Keep public defaults if saved text is invalid. */ }
     return {
@@ -152,7 +169,9 @@ export async function createApp({ env = process.env, path, workers = true, strip
       invoiceEnabled:stored.invoiceEnabled!=='false',
       autoAnswers:stored.autoAnswers!=='false',
       supportEmail:stored.supportEmail || '',
+      trialEnabled:stored.trialEnabled!=='false',
       trialHours:Number(stored.trialHours) || 72,
+      defaultRegions,regionCodes:overrideRegions.join(', '),regions:overrideRegions.length?overrideRegions:defaultRegions,
       storefront:storefront || normalizeStorefront({}),
     };
   }
@@ -249,7 +268,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   async function trialOf(user) {
     const trial=(await db.prepare('SELECT t.status,t.device,t.country,t.note,t.expires_at,t.created_at,p.plan_name FROM trials t LEFT JOIN trial_plans p ON p.user_id=t.user_id WHERE t.user_id=?').get(user.id));
     if(!trial) return null;
-    if(trial.status==='active' && trial.expires_at<=new Date().toISOString()) {
+    if(trial.status==='active' && (!trial.expires_at || trial.expires_at<=new Date().toISOString())) {
       trial.status='expired';trial.note=null;
     }
     return trial;
@@ -315,7 +334,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         try {
           const [fileBytes,catalogData]=await Promise.all([
             !local && builtAssets.has(file)?builtAssets.get(file):readFile(new URL(file,publicRoot)),
-            ['/', '/plans','/devices','/help','/trial'].includes(route)?publicCatalog(route==='/'):undefined,
+            ['/', '/plans','/devices','/help','/trial','/faq','/billing'].includes(route)?publicCatalog(route==='/'):undefined,
           ]);
           const html=route === '/' || publicPages.has(route)
             ? renderPublicHtml(fileBytes.toString('utf8'),route,base,publicPages,catalogData)
@@ -358,12 +377,14 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const {settings,plans}=data;
         const whatsapp=settings.whatsappEnabled?settings.whatsappNumber:'';
         return json(res,{ user, google:Boolean(google), emailCode:Boolean(smtp), payments:false,
-          whatsapp,invoiceAssistance:settings.invoiceEnabled,supportEmail:settings.supportEmail,trialHours:settings.trialHours,
-          storefront:settings.storefront,autoAnswers:settings.autoAnswers,guestChat:Boolean(cookieOf(req,'yasir_chat')),regions, channelCount, plans });
+          whatsapp,invoiceAssistance:settings.invoiceEnabled,supportEmail:settings.supportEmail,trialEnabled:settings.trialEnabled,trialHours:settings.trialHours,
+          storefront:settings.storefront,autoAnswers:settings.autoAnswers,guestChat:Boolean(cookieOf(req,'yasir_chat')),regions:settings.regions, channelCount, plans });
       }
       if (get && route === '/api/region/price') {
         const country=url.searchParams.get('country');
-        requireOk(regions.includes(country),404,'This country is not listed.');
+        const data=await publicCatalog();
+        requireOk(data,503,'Store details are temporarily unavailable.');
+        requireOk(data.settings.regions.includes(country),404,'This country is not listed.');
         return json(res,await regionalPrice(country));
       }
       if (post && route === '/api/register') {
@@ -502,14 +523,15 @@ export async function createApp({ env = process.env, path, workers = true, strip
         requireUser(user);
         const now=new Date().toISOString();
         return json(res,{ user, trial:(await trialOf(user)), orders:(await db.prepare(`SELECT o.id,r.reference,
-          o.plan_name,o.months,o.amount,o.connections,o.status,o.created_at,o.paid_at,o.expires_at,
+          o.plan_id,o.plan_name,o.months,o.amount,o.connections,o.created_at,o.paid_at,o.expires_at,
+          CASE WHEN o.status='active' AND (o.expires_at IS NULL OR o.expires_at<=?) THEN 'expired' ELSE o.status END AS status,
           CASE WHEN o.status='active' AND o.expires_at>? THEN o.access_url END AS access_url,
           CASE WHEN o.status='active' AND o.expires_at>? THEN o.setup_note END AS setup_note,
           coalesce(d.code,i.coupon) AS coupon,i.id AS invoice_reference,regions.country
           FROM orders o JOIN order_references r ON r.order_id=o.id
           LEFT JOIN invoice_requests i ON o.mode='support-invoice' AND i.id=o.payment_ref AND i.user_id=o.user_id
           LEFT JOIN order_discounts d ON d.order_id=o.id LEFT JOIN order_regions regions ON regions.order_id=o.id
-          WHERE o.user_id=? AND o.mode IN ('stripe','support-invoice') ORDER BY o.rowid DESC LIMIT 100`).all(now,now,user.id)),
+          WHERE o.user_id=? AND o.mode IN ('stripe','support-invoice') ORDER BY o.rowid DESC LIMIT 100`).all(now,now,now,user.id)),
           invoices:await db.prepare(`SELECT i.id,i.plan_name,i.months,i.amount,i.status,i.created_at,r.reference AS order_reference
             FROM invoice_requests i LEFT JOIN orders o ON o.mode='support-invoice' AND o.payment_ref=i.id AND o.user_id=i.user_id
             LEFT JOIN order_references r ON r.order_id=o.id WHERE i.user_id=? ORDER BY i.rowid DESC LIMIT 25`).all(user.id) });
@@ -521,8 +543,9 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const order=await db.prepare(orderDetails+` AND o.user_id=? AND o.id IN
           (?,(SELECT order_id FROM order_references WHERE reference=?))`).get(user.id,key,key.toUpperCase());
         requireOk(order,404,'This order was not found.');
+        const status=order.status==='active' && (!order.expires_at || order.expires_at<=new Date().toISOString())?'expired':order.status;
         return json(res,{order:{id:order.id,reference:order.reference,invoice_reference:order.invoice_reference,
-          plan_id:order.plan_id,status:order.status,plan_name:order.plan_name,months:order.months,amount:order.amount,
+          plan_id:order.plan_id,status,plan_name:order.plan_name,months:order.months,amount:order.amount,
           created_at:order.created_at,paid_at:order.paid_at,expires_at:order.expires_at}});
       }
       if (post && route === '/api/account') {
@@ -539,8 +562,10 @@ export async function createApp({ env = process.env, path, workers = true, strip
       if (post && route==='/api/trial') {
         requireUser(user);limit(req,'trial',8);
         const {device,country,planId}=await requestBody(req);
-        requireOk(trialDevices.has(device) && regions.includes(country),400,'Choose a listed device and country.');
         await transaction(db,async ()=>{
+          const settings=await storeSettings();
+          requireOk(settings.trialEnabled,503,'New free trial requests are currently paused.');
+          requireOk(trialDevices.has(device) && settings.regions.includes(country),400,'Choose a listed device and country.');
           const plan=planId && (typeof planId==='string' && planId.length<=36
             && await db.prepare('SELECT id,name FROM plans WHERE id=? AND enabled=1').get(planId));
           requireOk(!planId || plan,404,'This plan is unavailable.');
@@ -562,7 +587,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const settings=(await storeSettings());
         requireOk(settings.invoiceEnabled,503,'Invoice requests are unavailable.');
         const body=await requestBody(req);
-        requireOk(regions.includes(body.country),400,'Choose a listed country.');
+        requireOk(settings.regions.includes(body.country),400,'Choose a listed country.');
         const {plan,code,total}=(await quote(body));
         requireOk(body.expectedTotal===total,409,'The price changed. Review your total before requesting an invoice.');
         const invoice=(await transaction(db,async ()=>{
@@ -577,7 +602,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
             VALUES (?,?,?,?,?,?,?,?,?)`).run(id,user.id,plan.id,plan.name,plan.months,plan.connections,body.country,code,total);
           await notifications.automatic('invoice:'+id,user.email,'StreamHarbor TV: Invoice request received',
             'We received your invoice request.\nInvoice reference: '+id+'\nPass: '+plan.name+' ('+plan.months+' month(s))\nQuoted total: EUR '
-            +(total/100).toFixed(2)+'\nNo payment has been taken. Continue with your reference in Live Chat or WhatsApp.');
+            +(total/100).toFixed(2)+'\nNo payment has been taken. Continue with your reference in Live Chat'
+            +(settings.whatsappEnabled && settings.whatsappNumber?' or WhatsApp.':'.'));
           return id;
         }));
         return json(res,{id:invoice,whatsapp:settings.whatsappEnabled?settings.whatsappNumber:'',total},201);
@@ -629,7 +655,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
               }
               const settings=action==='agent'?null:await storeSettings();
               requireOk(!selected || settings.autoAnswers,409,'Quick Answers are currently turned off.');
-              const context={regions,trialHours:settings?.trialHours};
+              const context=settings?{regions:settings.regions,trialHours:settings.trialHours,trialEnabled:settings.trialEnabled,
+                invoiceEnabled:settings.invoiceEnabled,whatsappEnabled:Boolean(settings.whatsappEnabled && settings.whatsappNumber)}:undefined;
               const answer=action==='agent'?agentSupport(language):selected?supportTopicAnswer(topic,language,context)
                 :answerSupport(message,language,context);
               const source=await chat.addVisitor(identity,message,user?.name || 'Guest');
@@ -675,8 +702,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
           {label:'Transactional email',state:mailState,detail:mailDetail},
           {label:'Google sign-in',state:google?'configured':'unconfigured',
             detail:google?'Callback: '+google.redirect:'No Google OAuth client configured.',url:'https://console.cloud.google.com/'},
-          {label:'Stripe payments',state:stripe?'configured':'unconfigured',
-            detail:stripe?'Payment keys are set. Webhook and payments are not tested here.':'No Stripe credentials configured.',url:'https://dashboard.stripe.com/'},
+          {label:'Legacy Stripe',state:stripe?'configured':'unconfigured',
+            detail:stripe?'Configured for historical orders only. New checkout is invoice-only.':'Not needed for new invoice-only orders.',url:'https://dashboard.stripe.com/'},
           {label:'WhatsApp support',state:whatsapp?'configured':'unconfigured',
             detail:whatsapp?'Enabled on the storefront. The link opens WhatsApp.':'Disabled or missing a public support number.',
             ...(whatsapp?{url:'https://wa.me/'+whatsapp}:{})},
@@ -850,18 +877,22 @@ export async function createApp({ env = process.env, path, workers = true, strip
       }
       if(post && route==='/api/admin/settings') {
         requireOwner(user);
-        const {whatsappNumber,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail,trialHours}=await requestBody(req);
+        const {whatsappNumber,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail,trialEnabled,trialHours,regionCodes}=await requestBody(req);
         const phone=normalizePhone(whatsappNumber), email=emailOf(supportEmail);
-        requireOk((phone ? phonePattern.test(phone) : whatsappEnabled===false) &&
-          [whatsappEnabled,invoiceEnabled,autoAnswers].every(value=>typeof value==='boolean') &&
-          (trialHours===undefined || Number.isInteger(trialHours) && trialHours>=1 && trialHours<=168) &&
-          (!email || (email.length<=254 && /^[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email))),
-          400,'Enter a valid international WhatsApp number and optional support email.');
+        requireOk([whatsappEnabled,invoiceEnabled,autoAnswers].every(value=>typeof value==='boolean') &&
+          (trialEnabled===undefined || typeof trialEnabled==='boolean'),400,'Choose a valid setting for each feature.');
+        requireOk(phone ? phonePattern.test(phone) : !whatsappEnabled,400,'Enter a valid international WhatsApp number or turn off WhatsApp links.');
+        requireOk(!email || (email.length<=254 && /^[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)),400,'Enter a valid support email.');
+        requireOk(trialHours===undefined || Number.isInteger(trialHours) && trialHours>=1 && trialHours<=168,400,'Trial duration must be 1–168 whole hours.');
+        const override=regionCodes===undefined?undefined:parseRegionCodes(regionCodes);
+        requireOk(override!==null,400,'Use up to 40 valid two-letter country codes (for example, GB, IE, PK). Leave blank to use the hosting defaults.');
         await transaction(db,async ()=>{
           const save=db.prepare('INSERT INTO store_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
           for(const [key,value] of Object.entries({whatsappNumber:phone,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail:email})) await save.run(key,String(value));
+          if(trialEnabled!==undefined) await save.run('trialEnabled',String(trialEnabled));
           if(trialHours!==undefined) await save.run('trialHours',String(trialHours));
-          await audit(user,'settings.updated','support');
+          if(override!==undefined) await save.run('regionCodes',override.join(', '));
+          await audit(user,'settings.updated','store-settings');
         });
         catalog=undefined;
         return json(res,{settings:(await storeSettings())});

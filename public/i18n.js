@@ -154,7 +154,7 @@ Object.assign(fr,{
 Object.assign(en,{
   regionLineup:'Countries & lineup',channels:'channels',country:'Country',countryPick:'Choose your country',regionVerify:'Ask support to confirm your local lineup and device before buying.',
   lineupCategories:'Explore categories',helpGuides:'Setup guides',terms:'Terms of service',privacy:'Privacy policy',refundPolicy:'Refund policy',
-  tryFirst:'Try it on your own screen.',trialTeaser:'Request a 24-hour trial. No card needed. Starts after staff activation.',requestTrial:'Request free trial',freeTrial:'Free trial',
+  tryFirst:'Try it on your own screen.',requestTrial:'Request free trial',freeTrial:'Free trial',
   trialStatus:'Trial status',trialPending:'Your request is with our support team. Check back here for activation and setup instructions.',
   unreadMessages:'unread replies',quickAnswers:'Quick Answers',activationShort:'Get activated',androidSetup:'Set up Android',renewalShort:'Renew a pass',
   guideAndroid:'Install the compatible player listed on your order from Google Play. Open the app, select the source type in your setup instructions, and enter the details from your account.',
@@ -164,7 +164,7 @@ Object.assign(en,{
 Object.assign(de,{
   regionLineup:'Länder & Programm',channels:'Sender',country:'Land',countryPick:'Land auswählen',regionVerify:'Lassen Sie Ihr Programm und Gerät vor dem Kauf vom Support bestätigen.',
   lineupCategories:'Kategorien entdecken',helpGuides:'Einrichtungsanleitungen',terms:'Nutzungsbedingungen',privacy:'Datenschutz',refundPolicy:'Erstattungsrichtlinie',
-  tryFirst:'Auf Ihrem Gerät ausprobieren.',trialTeaser:'24-Stunden-Test anfragen. Keine Karte nötig. Start nach Freischaltung.',requestTrial:'Kostenlosen Test anfragen',freeTrial:'Kostenloser Test',
+  tryFirst:'Auf Ihrem Gerät ausprobieren.',requestTrial:'Kostenlosen Test anfragen',freeTrial:'Kostenloser Test',
   trialStatus:'Teststatus',trialPending:'Das Support-Team prüft Ihre Anfrage. Hier erscheinen Freischaltung und Hinweise.',
   unreadMessages:'ungelesene Antworten',quickAnswers:'Sofortantworten',activationShort:'Aktivierung',androidSetup:'Android einrichten',renewalShort:'Pass erneuern',
   guideAndroid:'Installieren Sie den unterstützten Player aus Google Play. Öffnen Sie die App und geben Sie nach der Anleitung im Konto die vorgesehenen Zugangsdaten ein.',
@@ -174,7 +174,7 @@ Object.assign(de,{
 Object.assign(fr,{
   regionLineup:'Pays et programmes',channels:'chaînes',country:'Pays',countryPick:'Choisissez votre pays',regionVerify:'Demandez au support de confirmer le programme local et votre appareil avant l’achat.',
   lineupCategories:'Explorer les catégories',helpGuides:'Guides d’installation',terms:'Conditions d’utilisation',privacy:'Confidentialité',refundPolicy:'Politique de remboursement',
-  tryFirst:'Essayez sur votre propre écran.',trialTeaser:'Demandez un essai de 24 heures, sans carte. Il commence après activation.',requestTrial:'Demander un essai gratuit',freeTrial:'Essai gratuit',
+  tryFirst:'Essayez sur votre propre écran.',requestTrial:'Demander un essai gratuit',freeTrial:'Essai gratuit',
   trialStatus:'Statut de l’essai',trialPending:'Le support examine votre demande. Retrouvez ici l’activation et les instructions.',
   unreadMessages:'réponses non lues',quickAnswers:'Réponses rapides',activationShort:'Activer mon pass',androidSetup:'Configurer Android',renewalShort:'Renouveler un pass',
   guideAndroid:'Installez le lecteur recommandé sur Google Play. Ouvrez-le, choisissez le type de source et utilisez les informations de votre compte.',
@@ -309,7 +309,7 @@ Object.assign(en,{
   invoiceOptions:'Continue with support',invoiceOptionsBoth:'Prepare a reference, then choose Live Chat or WhatsApp to continue.',
   invoiceOptionsChat:'Prepare a reference, then continue in Live Chat.',invoiceSignIn:'Sign in to prepare invoice',
   quotedTotal:'Quoted total',invoiceChat:'Continue in Live Chat',invoiceChatDraft:'Hi, I’d like help with invoice request',
-  invoiceReferenceReady:'Request ready. Reference:',invoiceHistory:'Invoice requests',
+  invoiceReferenceReady:'Invoice request ready. Share the reference below with support.',invoiceHistory:'Invoice requests',
   orderReference:'Order reference',invoiceReference:'Invoice reference',customerReference:'Customer ID',
   orderChatDraft:'Hi, I’d like help with order',
   billingGuide:'Invoice and billing guide',checklistPage:'Streaming checklist',watchReady:'Ready for your first watch?',
@@ -318,6 +318,8 @@ Object.assign(en,{
   assistedBilling:'Support-assisted billing',secure:'Support-assisted billing',
   step1:'Choose a duration and sign in to prepare an invoice request.',invoiceAfter:'After payment is confirmed by our team, check your account for activation and setup.',
   trialTeaser:'Request a {hours}-hour free trial. No card needed. The timer starts at activation.',
+  trialPaused:'New free trial requests are currently paused. Existing trials and requests are not affected.',
+  invoicesPaused:'New invoice requests are currently paused. Contact support if you already have an invoice.',
   planTrial:'{hours}-hour free trial',
 });
 Object.assign(de,{
@@ -325,7 +327,7 @@ Object.assign(de,{
   invoiceOptions:'Mit dem Support fortfahren',invoiceOptionsBoth:'Erstellen Sie eine Referenz und wählen Sie Live-Chat oder WhatsApp.',
   invoiceOptionsChat:'Erstellen Sie eine Referenz und fahren Sie im Live-Chat fort.',invoiceSignIn:'Für die Rechnungsanfrage anmelden',
   quotedTotal:'Geschätzter Gesamtbetrag',invoiceChat:'Im Live-Chat fortfahren',invoiceChatDraft:'Hallo, ich brauche Hilfe zur Rechnungsanfrage',
-  invoiceReferenceReady:'Anfrage vorbereitet. Referenz:',invoiceHistory:'Rechnungsanfragen',
+  invoiceReferenceReady:'Die Rechnungsanfrage ist bereit. Geben Sie die Referenz unten an den Support weiter.',invoiceHistory:'Rechnungsanfragen',
   orderReference:'Bestellreferenz',invoiceReference:'Rechnungsreferenz',customerReference:'Kundennummer',
   orderChatDraft:'Hallo, ich brauche Hilfe zur Bestellung',
   billingGuide:'Leitfaden zur Abrechnung',checklistPage:'Streaming-Checkliste',watchReady:'Bereit fürs Streaming?',
@@ -334,6 +336,8 @@ Object.assign(de,{
   assistedBilling:'Abrechnung mit Support',secure:'Abrechnung mit Support',
   step1:'Wählen Sie eine Laufzeit und melden Sie sich für die Rechnungsanfrage an.',invoiceAfter:'Nach der Bestätigung durch unser Team finden Sie die Einrichtung im Konto.',
   trialTeaser:'Fordern Sie einen kostenlosen Test für {hours} Stunden an. Er beginnt nach Freischaltung.',
+  trialPaused:'Neue Testanfragen sind derzeit pausiert. Bestehende Tests und Anfragen sind nicht betroffen.',
+  invoicesPaused:'Neue Rechnungsanfragen sind derzeit pausiert. Bei einer bestehenden Rechnung hilft der Support weiter.',
   planTrial:'Kostenloser Test · {hours} Std.',
 });
 Object.assign(fr,{
@@ -341,7 +345,7 @@ Object.assign(fr,{
   invoiceOptions:'Continuer avec l’assistance',invoiceOptionsBoth:'Créez une référence, puis choisissez le chat ou WhatsApp.',
   invoiceOptionsChat:'Créez une référence, puis continuez dans le chat.',invoiceSignIn:'Se connecter pour préparer la facture',
   quotedTotal:'Montant estimé',invoiceChat:'Continuer dans le chat',invoiceChatDraft:'Bonjour, j’aimerais de l’aide pour la demande de facture',
-  invoiceReferenceReady:'Demande prête. Référence :',invoiceHistory:'Demandes de facture',
+  invoiceReferenceReady:'Demande de facture prête. Communiquez la référence ci-dessous à l’assistance.',invoiceHistory:'Demandes de facture',
   orderReference:'Référence de commande',invoiceReference:'Référence de facture',customerReference:'Identifiant client',
   orderChatDraft:'Bonjour, j’aimerais de l’aide pour la commande',
   billingGuide:'Guide de facturation',checklistPage:'Liste de vérification',watchReady:'Prêt à regarder ?',
@@ -350,6 +354,8 @@ Object.assign(fr,{
   assistedBilling:'Facturation avec assistance',secure:'Facturation avec assistance',
   step1:'Choisissez une durée et connectez-vous pour préparer la facture.',invoiceAfter:'Une fois le paiement confirmé par notre équipe, consultez votre compte pour l’activation.',
   trialTeaser:'Demandez un essai gratuit de {hours} heures, sans carte. Il commence après activation.',
+  trialPaused:'Les nouvelles demandes d’essai sont en pause. Les essais et demandes en cours ne sont pas concernés.',
+  invoicesPaused:'Les nouvelles demandes de facture sont en pause. Contactez l’assistance si vous avez déjà une facture.',
   planTrial:'Essai gratuit · {hours} h',
 });
 Object.assign(en,{
@@ -358,7 +364,7 @@ Object.assign(en,{
   passPrimerIntro:'Review the setup, billing and support options before you pick a duration.',
   primerBillingTitle:'One payment, no renewal',primerBillingBody:'See the full EUR quote before talking to our team. Prepare an invoice in Live Chat or WhatsApp.',
   primerDeviceTitle:'Start with the device you own',primerDeviceBody:'Check that your screen and player are compatible. Setup instructions appear in your account after activation.',
-  primerSupportTitle:'Ask before you commit',primerSupportBody:'Ask about a device or regional programming, or request a free trial before buying a pass.',
+  primerSupportTitle:'Ask before you commit',primerSupportBody:'Ask about your device or regional programming before buying a pass.',
   reviewsKicker:'FROM STREAMHARBOR MEMBERS',reviewsTitle:'Customer reviews',
   reviewsIntro:'Feedback from customers who have used a pass or activated a trial, shared with their permission.',
   reviewsEmpty:'No reviews have been published yet.',reviewsUnavailable:'Your review could not be loaded. Refresh to try again.',
@@ -376,7 +382,7 @@ Object.assign(de,{
   passPrimerIntro:'Informieren Sie sich vorab über Einrichtung, Abrechnung und Support.',
   primerBillingTitle:'Einmal zahlen, keine Verlängerung',primerBillingBody:'Prüfen Sie den Gesamtbetrag in EUR. Bereiten Sie Ihre Rechnung im Live-Chat oder per WhatsApp vor.',
   primerDeviceTitle:'Nutzen Sie Ihr eigenes Gerät',primerDeviceBody:'Prüfen Sie Gerät und Player. Die Anleitung erscheint nach der Aktivierung in Ihrem Konto.',
-  primerSupportTitle:'Fragen Sie vor dem Kauf nach',primerSupportBody:'Fragen Sie uns nach Geräten oder regionalen Programmen oder fordern Sie einen kostenlosen Test an.',
+  primerSupportTitle:'Fragen Sie vor dem Kauf nach',primerSupportBody:'Fragen Sie vor dem Kauf nach Ihrem Gerät oder regionalen Programmen.',
   reviewsKicker:'VON STREAMHARBOR-MITGLIEDERN',reviewsTitle:'Kundenbewertungen',
   reviewsIntro:'Erfahrungen von Kunden mit aktivem Pass oder aktiviertem Test, veröffentlicht mit ihrer Zustimmung.',
   reviewsEmpty:'Es wurden noch keine Bewertungen veröffentlicht.',reviewsUnavailable:'Ihre Bewertung konnte nicht geladen werden. Aktualisieren Sie die Seite.',
@@ -394,7 +400,7 @@ Object.assign(fr,{
   passPrimerIntro:'Consultez les options d’installation, de facturation et d’assistance avant de choisir.',
   primerBillingTitle:'Un paiement, sans renouvellement',primerBillingBody:'Vérifiez le montant en EUR. Préparez votre facture dans le chat ou sur WhatsApp.',
   primerDeviceTitle:'Utilisez votre propre appareil',primerDeviceBody:'Vérifiez votre écran et votre lecteur. Les instructions apparaissent dans votre compte après activation.',
-  primerSupportTitle:'Posez vos questions avant d’acheter',primerSupportBody:'Renseignez-vous sur les appareils et les programmes régionaux ou demandez un essai gratuit.',
+  primerSupportTitle:'Posez vos questions avant d’acheter',primerSupportBody:'Renseignez-vous sur votre appareil ou sur les programmes régionaux avant d’acheter.',
   reviewsKicker:'PAR LES MEMBRES STREAMHARBOR',reviewsTitle:'Avis clients',
   reviewsIntro:'Retours de clients ayant utilisé un pass ou activé un essai, partagés avec leur accord.',
   reviewsEmpty:'Aucun avis n’a encore été publié.',reviewsUnavailable:'Impossible de charger votre avis. Actualisez la page.',
@@ -406,9 +412,72 @@ Object.assign(fr,{
   reviewSubmit:'Envoyer pour modération',reviewWithdraw:'Retirer l’avis',reviewWithdrawConfirm:'Retirer votre avis de la page d’accueil ?',
   reviewWithdrawn:'Avis retiré.',
 });
-en.storePurpose='StreamHarbor TV lets you compare one-time IPTV passes, find setup guides for compatible devices, and request a free trial. You can browse plans and guides without signing in.';
-de.storePurpose='Bei StreamHarbor TV können Sie einmalig bezahlte IPTV-Pässe vergleichen, Einrichtungsanleitungen finden und einen kostenlosen Test anfragen. Pässe und Anleitungen sind ohne Anmeldung einsehbar.';
-fr.storePurpose='Sur StreamHarbor TV, comparez les pass IPTV sans renouvellement, consultez les guides pour les appareils compatibles et demandez un essai gratuit. Les offres et les guides sont accessibles sans connexion.';
+en.storePurpose='StreamHarbor TV lets you compare one-time IPTV passes and browse device guides. No sign-in needed.';
+de.storePurpose='Vergleichen Sie einmalig bezahlte IPTV-Pässe und finden Sie Einrichtungsanleitungen ohne Anmeldung.';
+fr.storePurpose='Comparez les pass IPTV sans renouvellement et consultez les guides d’installation sans connexion.';
+Object.assign(en,{
+  homeDashboardKicker:'Start here',homeDashboardTitle:'Quick access',homeDashboardIntro:'Plans, setup and support in one place.',
+  homePlansCopy:'Compare one-time prices and screen limits.',homeOpenCart:'Open your cart',
+  homeSetupCopy:'Find steps for your TV, phone or computer.',homeTrackOrder:'Track an order',
+  homeGuestCopy:'Sign in to check orders and invoices.',homeAccountCopy:'View orders and manage your profile.',
+  homeChatCopy:'Ask about plans, billing or setup.',
+});
+Object.assign(de,{
+  homeDashboardKicker:'Hier starten',homeDashboardTitle:'Schnellzugriff',homeDashboardIntro:'Pässe, Einrichtung und Support an einem Ort.',
+  homePlansCopy:'Preise und gleichzeitige Streams vergleichen.',homeOpenCart:'Warenkorb öffnen',
+  homeSetupCopy:'Hilfe für Fernseher, Handy oder Computer.',homeTrackOrder:'Bestellung verfolgen',
+  homeGuestCopy:'Anmelden, um Bestellungen und Rechnungen zu prüfen.',homeAccountCopy:'Bestellungen und Profil verwalten.',
+  homeChatCopy:'Fragen zu Pässen, Rechnungen oder Einrichtung.',
+});
+Object.assign(fr,{
+  homeDashboardKicker:'Pour commencer',homeDashboardTitle:'Accès rapide',homeDashboardIntro:'Vos pass, guides et assistance au même endroit.',
+  homePlansCopy:'Comparez les prix et le nombre d’écrans.',homeOpenCart:'Ouvrir le panier',
+  homeSetupCopy:'Suivez les étapes pour votre TV, mobile ou ordinateur.',homeTrackOrder:'Suivre une commande',
+  homeGuestCopy:'Connectez-vous pour consulter vos commandes et factures.',homeAccountCopy:'Gérez vos commandes et votre profil.',
+  homeChatCopy:'Posez une question sur les pass, les factures ou la configuration.',
+});
+Object.assign(en,{
+  accountWelcome:'Welcome, {name}.',accessHeading:'Your access',accessIntro:'Check your pass, trial and what to do next.',
+  accessPass:'TV pass',accessNoPass:'You don’t have a pass yet.',accessNoOrders:'No order history yet.',accessPreparing:'Payment is recorded. Setup will appear here after activation.',
+  accessEnded:'Access has ended.',accessEndedAt:'Ended',accessViewSetup:'View pass setup',accessViewOrder:'View order',accessRenew:'Review renewal options',
+  accessTrialReady:'Your trial setup is ready to view.',accessTrialDeclined:'This trial request was not approved.',accessTrialStart:'Try on a compatible device. No card needed.',
+  accessActive:'Active',accessReview:'Under review',accessAwaiting:'Awaiting setup',accessExpired:'Expired',
+  accessDeclined:'Not approved',accessRefunded:'Refunded',accessPaymentPending:'Payment pending',accessFailed:'Payment not completed',
+  accessInvoiceOpen:'Request open',accessInvoiceContacted:'Follow-up started',accessInvoiceClosed:'Request closed',accessInvoiceRecorded:'Payment recorded',
+  accessInvoiceHelp:'Use this reference in Live Chat to follow up. No payment has been recorded.',
+  copyReference:'Copy',copyReferenceLabel:'Copy: {reference}',referenceCopied:'Reference copied.',referenceCopyManually:'Copy is unavailable. Select and copy the reference manually.',
+  receiptTitle:'Payment receipt',receiptPrint:'Print or save as PDF',receiptRecordedAt:'Payment recorded on',
+  receiptPaidAmount:'Amount paid (EUR)',receiptDocumentNote:'This receipt confirms the payment shown. It is not a tax invoice.',
+  receiptUnavailable:'A payment receipt isn’t available for this order.',
+});
+Object.assign(de,{
+  accountWelcome:'Willkommen, {name}.',accessHeading:'Ihr Zugang',accessIntro:'Prüfen Sie Ihren Pass, Ihren Test und die nächsten Schritte.',
+  accessPass:'TV-Pass',accessNoPass:'Sie haben noch keinen Pass.',accessNoOrders:'Sie haben noch keine Bestellungen.',accessPreparing:'Die Zahlung wurde erfasst. Die Einrichtungshinweise erscheinen nach der Freischaltung.',
+  accessEnded:'Der Zugang ist abgelaufen.',accessEndedAt:'Endete am',accessViewSetup:'Einrichtung anzeigen',accessViewOrder:'Bestellung ansehen',accessRenew:'Optionen zur Verlängerung ansehen',
+  accessTrialReady:'Die Einrichtungshinweise für Ihren Test sind verfügbar.',accessTrialDeclined:'Diese Testanfrage wurde nicht genehmigt.',accessTrialStart:'Testen Sie auf einem kompatiblen Gerät. Keine Karte nötig.',
+  accessActive:'Aktiv',accessReview:'In Prüfung',accessAwaiting:'Freischaltung ausstehend',accessExpired:'Abgelaufen',
+  accessDeclined:'Nicht genehmigt',accessRefunded:'Erstattet',accessPaymentPending:'Zahlung ausstehend',accessFailed:'Zahlung nicht abgeschlossen',
+  accessInvoiceOpen:'Anfrage offen',accessInvoiceContacted:'Kontakt aufgenommen',accessInvoiceClosed:'Anfrage geschlossen',accessInvoiceRecorded:'Zahlung erfasst',
+  accessInvoiceHelp:'Nennen Sie diese Referenz im Live-Chat. Es wurde noch keine Zahlung erfasst.',
+  copyReference:'Kopieren',copyReferenceLabel:'Kopieren: {reference}',referenceCopied:'Referenz kopiert.',referenceCopyManually:'Kopieren ist nicht verfügbar. Markieren und kopieren Sie die Referenz manuell.',
+  receiptTitle:'Zahlungsbeleg',receiptPrint:'Drucken oder als PDF speichern',receiptRecordedAt:'Zahlung erfasst am',
+  receiptPaidAmount:'Gezahlter Betrag (EUR)',receiptDocumentNote:'Dieser Beleg bestätigt die angezeigte Zahlung. Er ist keine Steuerrechnung.',
+  receiptUnavailable:'Für diese Bestellung ist kein Zahlungsbeleg verfügbar.',
+});
+Object.assign(fr,{
+  accountWelcome:'Bienvenue, {name}.',accessHeading:'Vos accès',accessIntro:'Consultez votre pass, votre essai et les prochaines étapes.',
+  accessPass:'Pass TV',accessNoPass:'Vous n’avez pas encore de pass.',accessNoOrders:'Vous n’avez pas encore de commandes.',accessPreparing:'Le paiement est enregistré. Les instructions apparaîtront après l’activation.',
+  accessEnded:'L’accès a expiré.',accessEndedAt:'Terminé le',accessViewSetup:'Voir la configuration',accessViewOrder:'Voir la commande',accessRenew:'Voir les options de renouvellement',
+  accessTrialReady:'Les instructions de votre essai sont disponibles.',accessTrialDeclined:'Cette demande d’essai n’a pas été approuvée.',accessTrialStart:'Essayez sur un appareil compatible, sans carte.',
+  accessActive:'Actif',accessReview:'En cours d’examen',accessAwaiting:'Activation en attente',accessExpired:'Expiré',
+  accessDeclined:'Non approuvé',accessRefunded:'Remboursé',accessPaymentPending:'Paiement en attente',accessFailed:'Paiement non finalisé',
+  accessInvoiceOpen:'Demande ouverte',accessInvoiceContacted:'Suivi démarré',accessInvoiceClosed:'Demande clôturée',accessInvoiceRecorded:'Paiement enregistré',
+  accessInvoiceHelp:'Communiquez cette référence dans le chat. Aucun paiement n’a été enregistré.',
+  copyReference:'Copier',copyReferenceLabel:'Copier : {reference}',referenceCopied:'Référence copiée.',referenceCopyManually:'La copie n’est pas disponible. Sélectionnez et copiez la référence manuellement.',
+  receiptTitle:'Reçu de paiement',receiptPrint:'Imprimer ou enregistrer en PDF',receiptRecordedAt:'Paiement enregistré le',
+  receiptPaidAmount:'Montant payé (EUR)',receiptDocumentNote:'Ce reçu confirme le paiement affiché. Ce n’est pas une facture fiscale.',
+  receiptUnavailable:'Aucun reçu de paiement n’est disponible pour cette commande.',
+});
 
 const catalog = { en, de, fr };
 const browserLocales = navigator.languages?.length ? navigator.languages : [navigator.language];
