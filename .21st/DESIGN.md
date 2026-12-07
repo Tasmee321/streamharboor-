@@ -37,4 +37,4 @@ Generated from project sources at 2026-12-07T00:37:08.040Z.
 
 ## Decisions
 
-- Slate glass, champagne accents and neutral shadows. Pricing cards have one-pixel borders, no glow or stacked bottom edges. Green is reserved for WhatsApp and success.
+- Deep navy glass, ice-blue accents and neutral shadows. Pricing cards have one-pixel borders, no glow or stacked bottom edges. Green is reserved for WhatsApp and success.

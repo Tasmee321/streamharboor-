@@ -13,7 +13,7 @@
   },
   "design": {
     "colorMode": "dark",
-    "colors": {"background":"#11151c","surface":"#191f2b","accent":"#f3bc8d","accentSoft":"#ffd9b9","line":"#3c495d"},
+    "colors": {"background":"#0b1422","surface":"#162235","accent":"#91ccff","accentSoft":"#cbe7ff","line":"#344761"},
     "typography": {"body":"Manrope","heading":"Space Grotesk"},
     "spacing": {},
     "radius": {},
@@ -30,7 +30,7 @@
     "must": ["Use opaque high-contrast glass surfaces for member, support and digest cards.", "Keep motion disabled under prefers-reduced-motion."],
     "avoid": ["Extra homepage imagery for text guides.", "Unverified device, channel or payment claims."]
   },
-  "decisions": ["Slate glass with champagne accents and neutral shadows. Pricing cards use one-pixel borders, never tinted glow or stacked bottom edges. Preserve green for WhatsApp and positive status."],
+  "decisions": ["Deep navy glass with ice-blue accents and neutral shadows; no brown or peach UI surfaces. Pricing cards use one-pixel borders, never tinted glow or stacked bottom edges. Preserve green for WhatsApp and positive status."],
   "evidence": [],
   "generatedAt": "2026-12-07T00:37:08.040Z"
 }
