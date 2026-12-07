@@ -11,7 +11,7 @@ export function createChat(db) {
     return identity.column==='user_id'?[identity.key,null]:[null,identity.key];
   }
   function record(message) {
-    return message.name===assistant && message.topic==='received'?{...message,body:cleanSupportCopy(message.body)}:message;
+    return message.name===assistant?{...message,body:cleanSupportCopy(message.body,message.topic)}:message;
   }
   return {
     async addVisitor(identity,body,name) {

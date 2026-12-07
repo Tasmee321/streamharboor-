@@ -156,7 +156,7 @@ Object.assign(en,{
   lineupCategories:'Explore categories',helpGuides:'Setup guides',terms:'Terms of service',privacy:'Privacy policy',refundPolicy:'Refund policy',
   tryFirst:'Try it on your own screen.',trialTeaser:'Request a 24-hour trial. No card needed. Starts after staff activation.',requestTrial:'Request free trial',freeTrial:'Free trial',
   trialStatus:'Trial status',trialPending:'Your request is with our support team. Check back here for activation and setup instructions.',
-  unreadMessages:'unread replies',quickAnswers:'How can we help?',activationShort:'Get activated',androidSetup:'Set up Android',renewalShort:'Renew a pass',
+  unreadMessages:'unread replies',quickAnswers:'Quick Answers',activationShort:'Get activated',androidSetup:'Set up Android',renewalShort:'Renew a pass',
   guideAndroid:'Install the compatible player listed on your order from Google Play. Open the app, select the source type in your setup instructions, and enter the details from your account.',
   welcomeScreen:'Your next great watch starts here.',authBenefits:'Track your passes, find setup instructions and talk to support in one place.',
   approxPrice:'Approx.',payableEUR:'charged in EUR',
@@ -166,7 +166,7 @@ Object.assign(de,{
   lineupCategories:'Kategorien entdecken',helpGuides:'Einrichtungsanleitungen',terms:'Nutzungsbedingungen',privacy:'Datenschutz',refundPolicy:'Erstattungsrichtlinie',
   tryFirst:'Auf Ihrem Gerät ausprobieren.',trialTeaser:'24-Stunden-Test anfragen. Keine Karte nötig. Start nach Freischaltung.',requestTrial:'Kostenlosen Test anfragen',freeTrial:'Kostenloser Test',
   trialStatus:'Teststatus',trialPending:'Das Support-Team prüft Ihre Anfrage. Hier erscheinen Freischaltung und Hinweise.',
-  unreadMessages:'ungelesene Antworten',quickAnswers:'Wie können wir helfen?',activationShort:'Aktivierung',androidSetup:'Android einrichten',renewalShort:'Pass erneuern',
+  unreadMessages:'ungelesene Antworten',quickAnswers:'Sofortantworten',activationShort:'Aktivierung',androidSetup:'Android einrichten',renewalShort:'Pass erneuern',
   guideAndroid:'Installieren Sie den unterstützten Player aus Google Play. Öffnen Sie die App und geben Sie nach der Anleitung im Konto die vorgesehenen Zugangsdaten ein.',
   welcomeScreen:'Ihr nächster TV-Abend beginnt hier.',authBenefits:'Verwalten Sie Pässe, finden Sie die Einrichtung und erreichen Sie den Support.',
   approxPrice:'Ca.',payableEUR:'Abrechnung in EUR',
@@ -176,7 +176,7 @@ Object.assign(fr,{
   lineupCategories:'Explorer les catégories',helpGuides:'Guides d’installation',terms:'Conditions d’utilisation',privacy:'Confidentialité',refundPolicy:'Politique de remboursement',
   tryFirst:'Essayez sur votre propre écran.',trialTeaser:'Demandez un essai de 24 heures, sans carte. Il commence après activation.',requestTrial:'Demander un essai gratuit',freeTrial:'Essai gratuit',
   trialStatus:'Statut de l’essai',trialPending:'Le support examine votre demande. Retrouvez ici l’activation et les instructions.',
-  unreadMessages:'réponses non lues',quickAnswers:'Comment vous aider ?',activationShort:'Activer mon pass',androidSetup:'Configurer Android',renewalShort:'Renouveler un pass',
+  unreadMessages:'réponses non lues',quickAnswers:'Réponses rapides',activationShort:'Activer mon pass',androidSetup:'Configurer Android',renewalShort:'Renouveler un pass',
   guideAndroid:'Installez le lecteur recommandé sur Google Play. Ouvrez-le, choisissez le type de source et utilisez les informations de votre compte.',
   welcomeScreen:'Votre prochaine soirée commence ici.',authBenefits:'Retrouvez vos pass, vos instructions d’installation et l’assistance au même endroit.',
   approxPrice:'Environ',payableEUR:'facturé en EUR',
@@ -220,9 +220,27 @@ Object.assign(fr,{
 Object.assign(en,{whatsapp:'Open WhatsApp',waInvoice:'Talk to the billing team',waInvoiceHelp:'Request an invoice for this pass or discuss payment with our team. No payment is taken here.',waRequest:'Prepare an invoice request',waPrepared:'Request ready. Open WhatsApp to send it:',waDraft:'Hi StreamHarbor TV, I’d like to discuss an invoice for this pass.',waRef:'Request reference',waGreeting:'Hi StreamHarbor TV, I need help.',waContactHelp:'Use WhatsApp to discuss your pass, invoice or device setup.'});
 Object.assign(de,{whatsapp:'WhatsApp öffnen',waInvoice:'Mit dem Abrechnungsteam sprechen',waInvoiceHelp:'Fordern Sie eine Rechnung für diesen Pass an oder besprechen Sie die Zahlung. Hier wird nichts abgebucht.',waRequest:'Rechnungsanfrage vorbereiten',waPrepared:'Anfrage bereit. Öffnen Sie WhatsApp zum Senden:',waDraft:'Hallo StreamHarbor TV, ich habe eine Frage zur Rechnung für diesen Pass.',waRef:'Anfragenummer',waGreeting:'Hallo StreamHarbor TV, ich brauche Hilfe.',waContactHelp:'Fragen zu Pass, Rechnung oder Einrichtung können Sie per WhatsApp stellen.'});
 Object.assign(fr,{whatsapp:'Ouvrir WhatsApp',waInvoice:'Contacter l’équipe de facturation',waInvoiceHelp:'Demandez une facture ou discutez du paiement. Vous ne serez pas débité ici.',waRequest:'Préparer une demande de facture',waPrepared:'Demande prête. Ouvrez WhatsApp pour l’envoyer :',waDraft:'Bonjour StreamHarbor TV, je souhaite discuter de la facture de ce pass.',waRef:'Référence de la demande',waGreeting:'Bonjour StreamHarbor TV, j’ai besoin d’aide.',waContactHelp:'Discutez de votre pass, de votre facture ou de l’installation sur WhatsApp.'});
-Object.assign(en,{chatHistory:'Conversation',chatWelcome:'Choose a topic, or ask anything below.',chatPerson:'Talk to the team',chatPersonDraft:'I’d like to talk to a person, please.'});
-Object.assign(de,{chatHistory:'Gespräch',chatWelcome:'Wählen Sie ein Thema oder schreiben Sie Ihre Frage.',chatPerson:'Mit dem Team sprechen',chatPersonDraft:'Ich möchte mit einem Menschen sprechen.'});
-Object.assign(fr,{chatHistory:'Conversation',chatWelcome:'Choisissez un sujet ou posez votre question ci-dessous.',chatPerson:'Parler à l’équipe',chatPersonDraft:'Je voudrais parler à une personne.'});
+Object.assign(en,{
+  chatHistory:'Conversation',chatWelcome:'Pick a topic for an automatic answer, or type your question below.',
+  chatTopicsPaused:'Quick Answers are paused. You can still send a message to support.',
+  chatPassTopics:'Passes and account',chatDeviceTopics:'Devices and playback',chatCountries:'Supported countries',
+  chatBilling:'Invoices and payments',chatAccountCodes:'Sign-in and OTP',chatAndroidDevices:'Android & Google TV',
+  chatAppleDevices:'iPhone, iPad & Apple TV',chatPlayback:'Buffering or playback',
+});
+Object.assign(de,{
+  chatHistory:'Gespräch',chatWelcome:'Wählen Sie ein Thema für eine Sofortantwort oder schreiben Sie unten Ihre Frage.',
+  chatTopicsPaused:'Sofortantworten sind pausiert. Sie können dem Support weiterhin schreiben.',
+  chatPassTopics:'Pässe und Konto',chatDeviceTopics:'Geräte und Wiedergabe',chatCountries:'Unterstützte Länder',
+  chatBilling:'Rechnungen und Zahlungen',chatAccountCodes:'Anmeldung und Codes',chatAndroidDevices:'Android & Google TV',
+  chatAppleDevices:'iPhone, iPad & Apple TV',chatPlayback:'Pufferung oder Wiedergabe',
+});
+Object.assign(fr,{
+  chatHistory:'Conversation',chatWelcome:'Choisissez un sujet pour une réponse automatique ou écrivez votre question ci-dessous.',
+  chatTopicsPaused:'Les réponses rapides sont en pause. Vous pouvez toujours envoyer un message à l’assistance.',
+  chatPassTopics:'Pass et compte',chatDeviceTopics:'Appareils et lecture',chatCountries:'Pays pris en charge',
+  chatBilling:'Factures et paiements',chatAccountCodes:'Connexion et codes',chatAndroidDevices:'Android et Google TV',
+  chatAppleDevices:'iPhone, iPad et Apple TV',chatPlayback:'Mise en mémoire tampon ou lecture',
+});
 Object.assign(en,{teamTyping:'Support is typing…'});
 Object.assign(de,{teamTyping:'Der Support schreibt…'});
 Object.assign(fr,{teamTyping:'L’assistance écrit…'});

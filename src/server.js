@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { openStore, transaction, expirationFrom, tursoSettings } from './store.js';
 import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget, mailCheckFailure } from './services.js';
-import { agentRequestText, agentSupport, answerSupport } from './support.js';
+import { agentRequestText, agentSupport, answerSupport, supportTopicAnswer, supportTopicQuestion } from './support.js';
 import { createChat } from './chat.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
 import { discoveryResponse, renderPublicHtml } from './discovery.js';
@@ -340,7 +340,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const whatsapp=settings.whatsappEnabled?settings.whatsappNumber:'';
         return json(res,{ user, google:Boolean(google), emailCode:Boolean(smtp), payments:false,
           whatsapp,invoiceAssistance:settings.invoiceEnabled,supportEmail:settings.supportEmail,trialHours:settings.trialHours,
-          storefront:settings.storefront,regions, channelCount, plans });
+          storefront:settings.storefront,autoAnswers:settings.autoAnswers,regions, channelCount, plans });
       }
       if (get && route === '/api/health') return json(res,{ up:true });
       if (get && route === '/api/region/price') {
@@ -587,25 +587,32 @@ export async function createApp({ env = process.env, path, workers = true, strip
           :guest?{column:'guest_id',key:hash(guest),subject:'guest:'+hash(guest)}:null;
         if (post) {
           limit(req,'chat',24);
-          const {action='message',message:rawMessage,language,replyId,solved}=await requestBody(req);
-          requireOk(['message','feedback','agent'].includes(action),400,'Choose a valid chat action.');
+          const {action='message',message:rawMessage,language,topic,replyId,solved}=await requestBody(req);
+          requireOk(['message','topic','feedback','agent'].includes(action),400,'Choose a valid chat action.');
           if(action==='feedback') {
             requireOk(Number.isSafeInteger(replyId) && replyId>0 && typeof solved==='boolean',400,'Choose Yes or No for a reply.');
             requireOk((await chat.resolve(identity,replyId,solved)).changes,404,'This reply is unavailable.');
           } else {
-            const message=action==='agent'?agentRequestText(language):field(rawMessage,1000);
+            const selected=action==='topic';
+            const message=action==='agent'?agentRequestText(language):selected?supportTopicQuestion(topic,language):field(rawMessage,1000);
+            if(selected) requireOk(message,400,'Choose an available support topic.');
             requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
-            const answer=action==='agent'?agentSupport(language):answerSupport(message,language);
             await transaction(db,async()=>{
               if(await chat.existingHandoff(identity)) {
+                requireOk(!selected,409,'A support agent has been requested. Quick Answers are paused for this conversation.');
                 if(action==='message') await chat.addVisitor(identity,message,user?.name || 'Guest');
                 return;
               }
+              const settings=action==='agent'?null:await storeSettings();
+              requireOk(!selected || settings.autoAnswers,409,'Quick Answers are currently turned off.');
+              const context={regions,trialHours:settings?.trialHours};
+              const answer=action==='agent'?agentSupport(language):selected?supportTopicAnswer(topic,language,context)
+                :answerSupport(message,language,context);
               const source=await chat.addVisitor(identity,message,user?.name || 'Guest');
               if(answer.topic==='handoff') {
                 await chat.startHandoff(identity);
                 await chat.queue(identity,source,answer);
-              } else if((await storeSettings()).autoAnswers) await chat.queue(identity,source,answer);
+              } else if(settings?.autoAnswers) await chat.queue(identity,source,answer);
             });
           }
         }

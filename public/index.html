@@ -225,14 +225,35 @@
   <dialog id="chat-dialog" class="chat-dialog" aria-labelledby="chat-heading">
     <div class="chat-head"><div><p class="eyebrow"><span class="signal"></span> STREAMHARBOR TV</p><h2 id="chat-heading" data-t="chat">Chat with support</h2></div><button type="button" class="icon-button" id="chat-close" aria-label="Close live chat" data-label="closeChat"><svg class="icon"><use href="#i-close"/></svg></button></div>
     <div class="chat-mode" role="group" aria-label="Support options"><button type="button" data-chat-view="topics" aria-pressed="true" data-t="quickAnswers">Quick answers</button><button type="button" data-chat-view="messages" aria-pressed="false" data-t="chatHistory">Conversation</button></div>
-    <div class="chat-quick" id="chat-topics"><p data-t="chatWelcome">Choose a topic or write your question below.</p><div>
-      <button type="button" data-chat-answer="faq2a" data-chat-href="/account" data-chat-link="myAccount" data-t="activationShort" aria-pressed="false">Get activated</button>
-      <button type="button" data-chat-answer="guideAndroid" data-chat-href="/help#android" data-chat-link="helpGuides" data-t="androidSetup" aria-pressed="false">Set up Android</button>
-      <button type="button" data-chat-answer="faq1a" data-chat-href="/#plans" data-chat-link="explore" data-t="renewalShort" aria-pressed="false">Renew a pass</button>
-      <button type="button" data-chat-answer="trialTeaser" data-chat-href="/trial" data-chat-link="requestTrial" data-t="freeTrial" aria-pressed="false">Free trial</button>
-      <button type="button" data-chat-answer="waInvoiceHelp" data-chat-href="/contact" data-chat-link="contactPage" data-t="waInvoice" aria-pressed="false">Invoices and payments</button>
+    <div class="chat-quick" id="chat-topics">
+      <p id="chat-topics-intro" data-t="chatWelcome">Pick a topic for an automatic answer, or type your question below.</p>
+      <p id="chat-topics-paused" data-t="chatTopicsPaused" hidden>Quick Answers are paused. You can still send a message to support.</p>
+      <div class="chat-topic-list" id="chat-topic-list">
+        <section class="chat-topic-group" aria-labelledby="chat-passes-heading">
+          <h3 id="chat-passes-heading" data-t="chatPassTopics">Passes and account</h3>
+          <div>
+            <button type="button" data-chat-topic="countries" data-t="chatCountries">Supported countries</button>
+            <button type="button" data-chat-topic="trial" data-t="freeTrial">Free trial</button>
+            <button type="button" data-chat-topic="plans" data-t="navPlans">Plans</button>
+            <button type="button" data-chat-topic="invoice" data-t="chatBilling">Invoices and payments</button>
+            <button type="button" data-chat-topic="activation" data-t="activationShort">Get activated</button>
+            <button type="button" data-chat-topic="account" data-t="chatAccountCodes">Sign-in and OTP</button>
+          </div>
+        </section>
+        <section class="chat-topic-group" aria-labelledby="chat-devices-heading">
+          <h3 id="chat-devices-heading" data-t="chatDeviceTopics">Devices and playback</h3>
+          <div>
+            <button type="button" data-chat-topic="android" data-t="chatAndroidDevices">Android &amp; Google TV</button>
+            <button type="button" data-chat-topic="apple" data-t="chatAppleDevices">iPhone, iPad &amp; Apple TV</button>
+            <button type="button" data-chat-topic="fire">Fire TV</button>
+            <button type="button" data-chat-topic="smart">Smart TV</button>
+            <button type="button" data-chat-topic="desktop">Windows &amp; Mac</button>
+            <button type="button" data-chat-topic="playback" data-t="chatPlayback">Buffering or playback</button>
+          </div>
+        </section>
+      </div>
       <button type="button" data-chat-agent data-t="chatTalkAgent">Talk to an agent</button>
-    </div><div class="chat-answer-card" id="chat-answer-card" hidden><p id="chat-quick-answer" role="status"></p><a id="chat-answer-link"></a></div></div>
+    </div>
     <div id="messages" class="chat-messages" role="log" aria-live="polite" hidden></div>
     <p id="chat-typing" class="chat-typing" role="status" hidden><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="chat-typing-label" data-t="assistantTyping">Assistant is typing…</span></p>
     <section id="chat-resolution" class="chat-resolution" aria-labelledby="chat-resolution-label" hidden>

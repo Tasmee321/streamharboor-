@@ -150,7 +150,7 @@ function applyLanguage() {
   if(channelCount>0) $('#region-summary span').textContent=new Intl.NumberFormat(currentLanguage()).format(channelCount)+'+ '+t('channels');
   renderCountries();
   renderPlans();
-  if ($('#chat-dialog').open) renderMessages(lastMessages,true);
+  if ($('#chat-dialog').open) {renderMessages(lastMessages,true);paintChatControls();}
 }
 function renderCountries() {
   const names=new Intl.DisplayNames([currentLanguage()],{type:'region'});
@@ -169,7 +169,7 @@ $('#language').value=languagePreference();
 $('#language').addEventListener('change',event=>{setLanguage(event.target.value);applyLanguage();});
 $('#year').textContent=new Date().getFullYear();
 let poll, replyTimer, lastMessages=[], messageSignature, reading=false, writing=false, writeVersion=0, lastSeen=0;
-let chatState={}, waExpanded=false, feedbackId=null;
+let chatState={}, waExpanded=false, feedbackId=null, automaticReplies=true;
 const dialog=$('#chat-dialog'), messages=$('#messages');
 function chatView(mode) {
   const conversation=mode==='messages';
@@ -205,13 +205,11 @@ async function confirmRead(records) {
   try { const current=await api('/api/chat/read',{seen}); lastSeen=Math.max(lastSeen,seen);paintUnread(current.unread); }
   catch { /* Retry when the conversation refreshes. */ }
 }
-for(const chip of document.querySelectorAll('[data-chat-answer]')) chip.onclick=()=>{
-  const output=$('#chat-quick-answer');
-  const link=$('#chat-answer-link');
-  output.dataset.t=chip.dataset.chatAnswer;output.textContent=t(output.dataset.t);
-  link.href=chip.dataset.chatHref;link.dataset.t=chip.dataset.chatLink;link.textContent=t(link.dataset.t);
-  $('#chat-answer-card').hidden=false;
-  for(const peer of document.querySelectorAll('[data-chat-answer]')) peer.setAttribute('aria-pressed',String(peer===chip));
+for(const button of document.querySelectorAll('[data-chat-topic]')) button.onclick=async()=>{
+  if(writing) return;
+  chatView('messages');
+  await writeChat({action:'topic',topic:button.dataset.chatTopic});
+  $('#chat-message').focus();
 };
 function renderMessages(records,force=false) {
   const signature=records.map(record=>record.id).join(',');
@@ -243,6 +241,10 @@ function paintChatControls() {
   const panel=waExpanded && unresolved && !messages.hidden;
   $('#chat-wa-toggle').setAttribute('aria-expanded',String(panel));
   $('#chat-wa-panel').hidden=!panel;
+  const topicsPaused=!automaticReplies || Boolean(chatState.handoffPending);
+  $('#chat-topics-intro').hidden=topicsPaused;
+  $('#chat-topic-list').hidden=topicsPaused;
+  $('#chat-topics-paused').hidden=!topicsPaused;
   for (const button of document.querySelectorAll('[data-chat-agent]')) {
     button.disabled=Boolean(chatState.handoffPending);
   }
@@ -336,6 +338,7 @@ checkUnread();
 $('#language').addEventListener('change',()=>paintUnread(unreadCount));
 try {
   const boot=await api('/api/bootstrap');({plans,user,channelCount,regions,whatsapp}=boot);
+  automaticReplies=boot.autoAnswers!==false;
   setTrialHours(boot.trialHours);
   requestedCountry=preferredCountry(regions);applyLanguage();paintUnread(unreadCount);await refreshRate();
 }
