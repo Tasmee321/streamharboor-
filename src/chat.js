@@ -1,22 +1,51 @@
 import { cleanSupportCopy } from './support.js';
 
 export const typingDelay = 2_000;
+const presenceLife=6_500, presenceCleanup=60_000;
 const assistant='StreamHarbor Assistant';
 
 export function createChat(db) {
   const add=db.prepare('INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,?,?,?)');
   const handoff=db.prepare('SELECT 1 AS pending FROM chat_handoffs WHERE subject=?');
   const existingHandoff=async (identity)=>Boolean(await handoff.get(identity.subject));
+  const removePresence=db.prepare('DELETE FROM chat_typing WHERE subject=?');
+  const prunePresence=db.prepare('DELETE FROM chat_typing WHERE expires<=?');
+  const readKey=(identity,reader)=>reader==='staff'?'staff:'+identity.subject:identity.subject;
+  const typingKey=(identity,side)=>side+':'+identity.subject;
+  let pruneAfter=0;
   function target(identity) {
     return identity.column==='user_id'?[identity.key,null]:[null,identity.key];
   }
   function record(message) {
-    return message.name===assistant?{...message,body:cleanSupportCopy(message.body,message.topic)}:message;
+    const {typing,...fields}=message;
+    return {...fields,read:Boolean(fields.read),
+      ...(fields.name===assistant?{body:cleanSupportCopy(fields.body,fields.topic)}:{})};
   }
   return {
     async addVisitor(identity,body,name) {
       const {lastInsertRowid}=await add.run(...target(identity),'visitor',body,name);
       return lastInsertRowid;
+    },
+    async setTyping(identity,side,active) {
+      const key=typingKey(identity,side);
+      if(!active) return removePresence.run(key);
+      const now=Date.now();
+      const changed=await db.prepare(`INSERT INTO chat_typing(subject,expires)
+        SELECT ?,? WHERE EXISTS(SELECT 1 FROM messages WHERE ${identity.column}=?)
+        ON CONFLICT(subject) DO UPDATE SET expires=excluded.expires`).run(key,now+presenceLife,identity.key);
+      if(changed.changes && now>=pruneAfter) {
+        pruneAfter=now+presenceCleanup;
+        await prunePresence.run(now);
+      }
+      return changed;
+    },
+    async markRead(identity,reader,through) {
+      const source=reader==='staff'?'visitor':'staff';
+      return (await db.prepare(`INSERT INTO chat_reads(subject,seen)
+        SELECT ?,m.id FROM messages m LEFT JOIN assistant_reply_state r ON r.reply_id=m.id
+        WHERE m.id=? AND m.${identity.column}=? AND m.sender=? AND (r.available_at IS NULL OR r.available_at<=?)
+        ON CONFLICT(subject) DO UPDATE SET seen=max(seen,excluded.seen)`)
+        .run(readKey(identity,reader),through,identity.key,source,Date.now())).changes;
     },
     async queue(identity,source,answer) {
       const {lastInsertRowid}=await add.run(...target(identity),'staff',answer.body,assistant);
@@ -36,26 +65,35 @@ export function createChat(db) {
         .run(solved?'solved':'unresolved',reply,Date.now(),reply,identity.key);
     },
     async view(identity) {
-      if (!identity) return {messages:[],nextReplyIn:null,handoffPending:false};
+      if (!identity) return {messages:[],nextReplyIn:null,handoffPending:false,staffTyping:false};
       const now=Date.now();
-      const [messages,next,pending]=await Promise.all([
+      const [messages,state]=await Promise.all([
         db.prepare(`SELECT m.id,m.sender,m.body,m.name,m.created_at,a.topic,a.href,a.label,r.resolution,
-          (r.reply_id IS NOT NULL AND a.topic NOT IN ('greeting','handoff')) AS can_resolve
+          (r.reply_id IS NOT NULL AND a.topic NOT IN ('greeting','handoff')) AS can_resolve,
+          (m.sender='visitor' AND m.id<=coalesce((SELECT seen FROM chat_reads WHERE subject=?),0)) AS read
           FROM messages m LEFT JOIN assistant_answers a ON a.message_id=m.id
           LEFT JOIN assistant_reply_state r ON r.reply_id=m.id WHERE m.${identity.column}=?
-            AND (r.available_at IS NULL OR r.available_at<=?) ORDER BY m.id DESC LIMIT 100`).all(identity.key,now),
-        db.prepare(`SELECT min(r.available_at) AS at FROM assistant_reply_state r JOIN messages m ON m.id=r.reply_id
-          WHERE m.${identity.column}=? AND r.available_at>?`).get(identity.key,now),
-        existingHandoff(identity),
+            AND (r.available_at IS NULL OR r.available_at<=?) ORDER BY m.id DESC LIMIT 100`).all(readKey(identity,'staff'),identity.key,now),
+        db.prepare(`SELECT
+          (SELECT min(r.available_at) FROM assistant_reply_state r JOIN messages m ON m.id=r.reply_id
+            WHERE m.${identity.column}=? AND r.available_at>?) AS at,
+          EXISTS(SELECT 1 FROM chat_handoffs WHERE subject=?) AS pending,
+          EXISTS(SELECT 1 FROM chat_typing WHERE subject=? AND expires>?) AS typing`)
+          .get(identity.key,now,identity.subject,typingKey(identity,'staff'),now),
       ]);
-      return {messages:messages.reverse().map(record),nextReplyIn:next?.at==null?null:Math.max(0,next.at-Date.now()),handoffPending:pending};
+      return {messages:messages.reverse().map(record),nextReplyIn:state.at==null?null:Math.max(0,state.at-Date.now()),
+        handoffPending:Boolean(state.pending),staffTyping:Boolean(state.typing)};
     },
-    async staffHistory(thread) {
-      const messages=await db.prepare(`SELECT m.id,m.sender,m.body,m.name,m.created_at,a.topic FROM messages m
+    async staffHistory(identity) {
+      const now=Date.now();
+      const messages=await db.prepare(`SELECT m.id,m.sender,m.body,m.name,m.created_at,a.topic,
+        (m.sender='staff' AND a.message_id IS NULL AND m.id<=coalesce((SELECT seen FROM chat_reads WHERE subject=?),0)) AS read,
+        EXISTS(SELECT 1 FROM chat_typing WHERE subject=? AND expires>?) AS typing FROM messages m
         LEFT JOIN assistant_answers a ON a.message_id=m.id LEFT JOIN assistant_reply_state r ON r.reply_id=m.id
-        WHERE (m.user_id=? OR m.guest_id=?) AND (r.available_at IS NULL OR r.available_at<=?)
-        ORDER BY m.id DESC LIMIT 100`).all(thread,thread,Date.now());
-      return messages.reverse().map(record);
+        WHERE m.${identity.column}=? AND (r.available_at IS NULL OR r.available_at<=?)
+        ORDER BY m.id DESC LIMIT 100`).all(readKey(identity,'visitor'),typingKey(identity,'visitor'),now,identity.key,now);
+      const visitorTyping=Boolean(messages[0]?.typing);
+      return {messages:messages.reverse().map(record),visitorTyping};
     },
     threads:()=>db.prepare(`SELECT coalesce(m.user_id,m.guest_id) AS id,m.body,m.created_at,m.sender,
       coalesce(u.name,'Guest') AS name,u.email,(h.subject IS NOT NULL) AS handoff

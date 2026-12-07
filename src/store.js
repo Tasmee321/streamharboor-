@@ -20,6 +20,7 @@ const schema=`
       payment_ref TEXT, paid_at TEXT, expires_at TEXT, access_url TEXT, setup_note TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id,created_at);
+    CREATE INDEX IF NOT EXISTS orders_lifecycle ON orders(status,expires_at,mode);
     CREATE UNIQUE INDEX IF NOT EXISTS orders_support_invoice ON orders(payment_ref) WHERE mode='support-invoice';
     CREATE TABLE IF NOT EXISTS customer_references(
       user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -52,6 +53,8 @@ const schema=`
     CREATE INDEX IF NOT EXISTS messages_user ON messages(user_id,id);
     CREATE INDEX IF NOT EXISTS messages_guest ON messages(guest_id,id);
     CREATE TABLE IF NOT EXISTS chat_reads(subject TEXT PRIMARY KEY, seen INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS chat_typing(subject TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS chat_typing_expiry ON chat_typing(expires);
     CREATE TABLE IF NOT EXISTS assistant_answers(message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
       topic TEXT NOT NULL, href TEXT, label TEXT);
     CREATE TABLE IF NOT EXISTS assistant_reply_state(
@@ -73,6 +76,7 @@ const schema=`
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','declined')),
       device TEXT NOT NULL, country TEXT NOT NULL, note TEXT, expires_at TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE INDEX IF NOT EXISTS trials_lifecycle ON trials(status,expires_at);
     CREATE TABLE IF NOT EXISTS trial_plans(user_id TEXT PRIMARY KEY REFERENCES trials(user_id) ON DELETE CASCADE,
       plan_id TEXT NOT NULL REFERENCES plans(id),plan_name TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS customer_reviews(
@@ -88,6 +92,7 @@ const schema=`
       subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
       attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE INDEX IF NOT EXISTS mail_due ON mail(status,next_attempt,id);
     CREATE TABLE IF NOT EXISTS oauth_attempts(state TEXT PRIMARY KEY, verifier TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS auth_challenges(id TEXT PRIMARY KEY,email TEXT NOT NULL,purpose TEXT NOT NULL,
       user_id TEXT REFERENCES users(id) ON DELETE CASCADE,credential TEXT,digest TEXT NOT NULL,

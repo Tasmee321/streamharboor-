@@ -29,4 +29,12 @@ Use the same Turso database if you want to retain its orders, accounts and setti
 
 In **Admin → Settings**, set the public WhatsApp number and trial duration (72 hours by default). **Admin → Integrations** checks the database and SMTP authentication from the deployed server without delivering mail. Follow the [Hostinger Email checklist](INTEGRATIONS.md#hostinger-email-smtp) for domain and delivery checks.
 
+### Keep timed email checks running
+
+The email worker checks due notices on startup and while the Node.js app is running. If the hosting plan stops an idle app, create an hPanel **Cron Job** for the existing domain that runs every five minutes (custom command below). This read-only check wakes the existing app; it requires no token and does not by itself send a message. Daily SMTP limits and the ordinary outbox still apply.
+
+```sh
+curl -fsS --max-time 20 https://streamharbortv.com/api/health >/dev/null
+```
+
 If using a temporary or `www` address instead, use that exact HTTPS origin consistently in `APP_URL`, Google and Stripe.

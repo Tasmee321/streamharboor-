@@ -241,9 +241,9 @@ Object.assign(fr,{
   chatBilling:'Factures et paiements',chatAccountCodes:'Connexion et codes',chatAndroidDevices:'Android et Google TV',
   chatAppleDevices:'iPhone, iPad et Apple TV',chatPlayback:'Mise en mémoire tampon ou lecture',
 });
-Object.assign(en,{teamTyping:'Support is typing…'});
-Object.assign(de,{teamTyping:'Der Support schreibt…'});
-Object.assign(fr,{teamTyping:'L’assistance écrit…'});
+Object.assign(en,{teamTyping:'Support is typing…',chatMessageSent:'Sent, not yet read',chatMessageRead:'Read'});
+Object.assign(de,{teamTyping:'Der Support schreibt…',chatMessageSent:'Gesendet, noch ungelesen',chatMessageRead:'Gelesen'});
+Object.assign(fr,{teamTyping:'L’assistance écrit…',chatMessageSent:'Envoyé, pas encore lu',chatMessageRead:'Lu'});
 Object.assign(en,{
   assistantTyping:'Assistant is typing…',chatSolvedQuestion:'Did this solve your issue?',chatSolvedYes:'Yes, solved',
   chatSolvedNo:'No, I need help',chatSolvedThanks:'Glad that helped.',chatHelpOptions:'Choose how you’d like to get more help:',

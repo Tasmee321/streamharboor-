@@ -112,3 +112,50 @@ test('Quick Answers and typed questions use the actual countries, trial duration
   assert.equal((await guest(chat,{action:'topic',topic:'countries'})).status,409);
   assert.equal((await guest(chat,{message:'An invoice question for the team'})).nextReplyIn,null);
 });
+
+test('typing presence and explicit read receipts stay in the selected conversation',async t=>{
+  const {guest,owner,stranger,chat}=await chatFixture(t);
+  const first=await guest(chat,{message:'Visitor A needs help.'});
+  const visitorMessage=first.messages[0];
+  assert.equal(visitorMessage.read,false);
+  const second=await stranger(chat,{message:'Visitor B needs help.'});
+  const otherMessage=second.messages[0];
+  const {threads}=await owner('/api/admin/chat/queue');
+  const firstThread='/api/admin/chat?thread='+threads.find(row=>row.body==='Visitor A needs help.').id;
+  const secondThread='/api/admin/chat?thread='+threads.find(row=>row.body==='Visitor B needs help.').id;
+  assert.equal((await stranger(firstThread,{seen:visitorMessage.id})).status,403);
+  assert.equal((await owner(firstThread)).visitorTyping,false);
+  assert.equal((await guest(chat)).messages[0].read,false,'Fetching a thread must not mark the message read.');
+
+  assert.equal((await guest('/api/chat/typing',{typing:true})).status,200);
+  assert.equal((await owner(firstThread)).visitorTyping,true);
+  assert.equal((await owner(secondThread)).visitorTyping,false);
+  assert.equal((await owner(firstThread,{typing:true})).status,200);
+  assert.equal((await guest(chat)).staffTyping,true);
+  assert.equal((await stranger(chat)).staffTyping,false);
+  t.mock.timers.tick(6501);
+  assert.equal((await guest(chat)).staffTyping,false);
+  assert.equal((await owner(firstThread)).visitorTyping,false);
+
+  assert.equal((await owner(firstThread,{seen:otherMessage.id})).status,404);
+  assert.equal((await owner(firstThread,{seen:visitorMessage.id})).status,200);
+  assert.equal((await guest(chat)).messages[0].read,true);
+  assert.equal((await stranger(chat)).messages[0].read,false);
+
+  assert.equal((await owner(firstThread,{typing:true})).status,200);
+  const reply=await owner(firstThread,{message:'Human support reply.'});
+  const staffMessage=reply.messages.at(-1);
+  assert.equal(staffMessage.read,false);
+  assert.equal((await guest(chat)).staffTyping,false);
+  assert.equal((await guest('/api/chat/unread')).unread,1);
+  assert.equal((await stranger('/api/chat/read',{seen:staffMessage.id})).status,404);
+  assert.equal((await guest('/api/chat/read',{seen:visitorMessage.id})).status,404);
+  assert.equal((await owner(firstThread)).messages.at(-1).read,false);
+  assert.equal((await guest('/api/chat/read',{seen:staffMessage.id})).unread,0);
+  assert.equal((await owner(firstThread)).messages.at(-1).read,true);
+
+  await guest('/api/chat/typing',{typing:true});
+  assert.equal((await owner(firstThread)).visitorTyping,true);
+  await guest(chat,{message:'Thanks for the help.'});
+  assert.equal((await owner(firstThread)).visitorTyping,false);
+});

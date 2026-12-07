@@ -11,7 +11,7 @@
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "test": "node --test",
     "verify:mail": "node --env-file-if-exists=.env src/verify-mail.js",
-    "check": "node --check src/server.js && node --check src/hostinger.cjs && node --check src/deployment.js && node --check src/discovery.js && node --check src/policies.js && node --check src/store.js && node --check src/services.js && node --check src/email-auth.js && node --check src/mail-templates.js && node --check src/support.js && node --check src/chat.js && node --check src/reviews.js && node --check src/verify-mail.js && node --check public/app.js && node --check public/portal.js && node --check public/auth.js && node --check public/whatsapp.js && node --check public/store-menu.js && node --check public/i18n.js && node --check public/site-pages.js && node --check public/storefront-content.js"
+    "check": "node --check src/server.js && node --check src/hostinger.cjs && node --check src/deployment.js && node --check src/discovery.js && node --check src/policies.js && node --check src/store.js && node --check src/services.js && node --check src/admin-data.js && node --check src/notifications.js && node --check src/email-auth.js && node --check src/mail-templates.js && node --check src/support.js && node --check src/chat.js && node --check src/reviews.js && node --check src/verify-mail.js && node --check public/app.js && node --check public/portal.js && node --check public/auth.js && node --check public/whatsapp.js && node --check public/store-menu.js && node --check public/i18n.js && node --check public/site-pages.js && node --check public/storefront-content.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

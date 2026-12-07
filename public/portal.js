@@ -9,6 +9,8 @@ const $=(selector)=>document.querySelector(selector);
 const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
 const policyKey=root.querySelector('[data-policy-page]')?.dataset.policyPage;
 let boot, admin, activeTab='Overview', activeThread, threadTimer, messagesKey, billingLookup='';
+let accountLookup='', accountFilter='all', accountPage=1, adminRenderVersion=0;
+const listPages={Orders:1,Invoices:1,Trials:1};
 let authMode=locationPath==='/account' && query.get('mode')==='register'?'register':'login', orderTimer;
 let checkoutPlan, checkoutCoupon=sessionStorage.getItem('streamharbor-coupon') || '', priceQuote, quoteVersion=0;
 let lastInvoice=null, invoiceBusy=false;
@@ -476,13 +478,20 @@ function billingSearch() {
     +'<button class="button button-outline" type="submit">Find reference</button>'
     +(billingLookup?'<button class="button button-outline" id="clear-billing-search" type="button">Clear</button>':'')+'</div>'+result+'</form>';
 }
+function recordPager() {
+  const pager=admin.recordPage;
+  if(!pager || pager.page===1 && !pager.more) return '';
+  return '<div class="order-head"><p class="muted" role="status">Page '+safe(pager.page)+'</p><div class="portal-links">'
+    +'<button class="button button-small button-outline" type="button" data-record-page="'+safe(pager.page-1)+'"'+(pager.page===1?' disabled':'')+'>Previous</button>'
+    +'<button class="button button-small button-outline" type="button" data-record-page="'+safe(pager.page+1)+'"'+(!pager.more?' disabled':'')+'>Next</button></div></div>';
+}
 function adminInvoices() {
   return '<div class="panel stack"><div><h2>Invoice requests</h2><p class="muted">Follow up in Live Chat or WhatsApp. Record payment only after confirming it was received offline.</p></div>'
     +billingSearch()
     +(admin.invoices.length?table(['Invoice reference','Customer','Pass','Quote','Status','Order / action'],admin.invoices.map(row=>cells(refCode(row.id),
       safe(row.email),safe(row.plan_name)+' · '+safe(duration(row.months)),safe(toMoney(row.amount)),safe(row.order_id?'Payment recorded':row.status),
       row.order_id?refCode(row.order_reference || row.order_id):tinyButton('Review','invoice',row.id))).join(''))
-      :note(billingLookup?'No invoices match. Check the reference or clear the search.':'No invoice requests yet.'))
+      :note(billingLookup?'No invoices match. Check the reference or clear the search.':'No invoice requests on this page.'))+recordPager()
     +'<dialog id="invoice-review" class="console-dialog"><form class="panel stack" id="invoice-review-form"><h2>Review invoice request</h2><p id="invoice-review-meta" class="muted"></p><input type="hidden" name="id">'
     +'<label>Status<select name="status" class="control"><option value="requested">Requested</option><option value="contacted">Contacted</option><option value="closed">Closed</option></select></label>'
     +'<label>Staff note<textarea name="note" maxlength="1000"></textarea></label>'+result
@@ -490,6 +499,8 @@ function adminInvoices() {
     +(admin.user.role==='owner'?'<button class="button" id="invoice-record-paid" type="button">Record offline payment</button>':'')+'</div></form></dialog></div>';
 }
 const tinyButton=(text,action,id)=>'<button class="button button-small button-outline" type="button" data-'+action+'="'+safe(id)+'">'+safe(text)+'</button>';
+const customerEmailButton=(id,context='',kind='')=>'<button class="button button-small button-outline" type="button" data-customer-email="'+safe(id)
+  +'" data-email-context="'+safe(context)+'" data-email-kind="'+safe(kind)+'">Prepare email</button>';
 let refundsInProgress=false;
 function adminOrders() {
   const owner=admin.user.role==='owner';
@@ -498,28 +509,148 @@ function adminOrders() {
       safe(order.name)+'<br><small class="muted">'+safe(order.email)+'</small>'
       +(order.customer_reference?'<br>'+refCode(order.customer_reference):''),
       safe(order.plan_name)+'<br><small class="muted">'+safe(day(order.created_at))+(order.coupon?' · '+safe(order.coupon):'')+'</small>',
-      safe(toMoney(order.amount)),status(order.status),
+      safe(toMoney(order.amount)),status(order.effective_status || order.status),
       '<div class="portal-links">'+(order.status==='paid'?tinyButton('Activate','activate',order.id):'')
-      +(owner&&['paid','active'].includes(order.status)?tinyButton('Refund','refund',order.id):'')+'</div>')).join(''))
-    :note(billingLookup?'No orders match. Check Invoices for unpaid requests, or clear the search.':'No orders yet.'))+'<p class="status-text" role="status" id="order-error"></p>'
+      +(owner&&['paid','active'].includes(order.status)?tinyButton('Refund','refund',order.id):'')
+      +(owner?customerEmailButton(order.user_id,order.id,'order'):'')+'</div>')).join(''))
+    :note(billingLookup?'No orders match. Check Invoices for unpaid requests, or clear the search.':'No orders on this page.'))+recordPager()+'<p class="status-text" role="status" id="order-error"></p>'
     +'<dialog id="activation-dialog" class="console-dialog"><form class="panel stack" id="activate-form"><h2>Activate order</h2>'
     +'<input type="hidden" name="id"><label>HTTPS access link<input name="access" type="url" maxlength="500"></label>'
     +'<label>Setup instructions<textarea name="note" maxlength="1000"></textarea></label>'+result
     +'<div class="portal-links"><button type="button" id="cancel-activate" class="button button-outline">Cancel</button><button type="submit" class="button">Activate</button></div></form></dialog></div>';
 }
 function adminUsers() {
-  return '<div class="panel"><h2>Accounts and permissions</h2>'+table(['Name','Customer ID','Email','Role','Access'],
-    admin.users.map(user=>cells(safe(user.name),refCode(user.reference),safe(user.email),safe(user.role),user.role==='owner'?'—':
-      tinyButton(user.role==='support'?'Remove staff access':'Make support','role',user.id))).join(''))+'<p id="user-error" class="status-text" role="status"></p></div>';
+  const filters=[['all','All accounts'],['empty','No order, invoice or trial'],['awaiting-pass','Awaiting pass'],['active-pass','Active pass'],
+    ['active-trial','Active trial'],['pending-trial','Pending trial'],['ended-trial','Ended trial']];
+  const {page,size,more}=admin.accountPage;
+  const controls='<form id="admin-account-search" class="stack"><div class="account-search-grid"><label>Search name, email or customer ID'
+    +'<input type="search" name="q" maxlength="100" value="'+safe(accountLookup)+'"></label><label>Access status<select class="control" name="filter">'
+    +filters.map(([key,word])=>'<option value="'+safe(key)+'"'+(accountFilter===key?' selected':'')+'>'+safe(word)+'</option>').join('')
+    +'</select></label><button class="button button-outline" type="submit">Apply filters</button></div>'+result+'</form>';
+  return '<div class="panel stack"><div><h2>All users</h2><p class="muted">Review customer access, trial and order history, and account notifications.</p></div>'+controls
+    +(admin.users.length?table(['Account','Role','Passes','Trial','Actions'],admin.users.map(user=>cells(
+      '<strong>'+safe(user.name)+'</strong><br><small class="muted">'+safe(user.email)+'</small><br>'+refCode(user.reference),safe(user.role),
+      (user.active_passes?'<strong>'+safe(user.active_passes)+' active</strong>':'No active pass')+(user.awaiting_passes?'<br>'+safe(user.awaiting_passes)+' awaiting setup':'')
+        +'<br><small class="muted">'+safe(user.order_count)+' total orders</small>',
+      user.trial_status?status(user.trial_status)+(user.trial_expires_at?'<br><small class="muted">'+safe(day(user.trial_expires_at))+'</small>':''):'No trial',
+      '<div class="portal-links">'+tinyButton('View details','account-detail',user.id)+(user.role==='customer'?customerEmailButton(user.id):'')
+        +(user.role==='owner'?'':tinyButton(user.role==='support'?'Remove staff access':'Make support','role',user.id))+'</div>')).join('')):note('No accounts match the selected filters.'))
+    +'<div class="order-head"><p class="muted" role="status">'+(admin.users.length?'Showing '+safe((page-1)*size+1)+'–'+safe((page-1)*size+admin.users.length):'No rows on this page')
+    +' · Page '+safe(page)+'</p><div class="portal-links">'
+    +'<button class="button button-small button-outline" type="button" data-account-page="'+safe(page-1)+'"'+(page<=1?' disabled':'')+'>Previous</button>'
+    +'<button class="button button-small button-outline" type="button" data-account-page="'+safe(page+1)+'"'+(!more?' disabled':'')+'>Next</button></div></div>'
+    +'<p id="user-error" class="status-text" role="status"></p></div>';
 }
 function adminTrials() {
   return '<div class="panel stack"><h2>Trial requests</h2>'+(admin.trials.length ? table(['Customer','Country','Device','Status','Review'],
-    admin.trials.map(item=>cells(safe(item.email),safe(countryName(item.country)),safe(item.device)+(item.plan_name?' · '+safe(item.plan_name):''),status(item.status),
-      item.status==='pending'?tinyButton('Review','trial',item.user_id):'—')).join('')):note('No trial requests yet.'))
+    admin.trials.map(item=>cells(safe(item.email),safe(countryName(item.country)),safe(item.device)+(item.plan_name?' · '+safe(item.plan_name):''),status(item.status)
+      +(item.expires_at?'<br><small class="muted">End: '+safe(day(item.expires_at))+'</small>':''),
+      '<div class="portal-links">'+(item.status==='pending'?tinyButton('Review','trial',item.user_id):'')
+        +(admin.user.role==='owner'?customerEmailButton(item.user_id,item.user_id,'trial'):'')+'</div>')).join('')):note('No trial requests on this page.'))+recordPager()
     +'<dialog id="trial-review" class="console-dialog"><form class="panel stack" id="trial-review-form"><h2>Review trial</h2>'
     +'<input type="hidden" name="id"><label>Decision<select class="control" name="action"><option value="active">Activate for '+safe(admin.trialHours)+' hours</option><option value="declined">Decline</option></select></label>'
     +'<label>Setup instructions or reason<textarea name="note" maxlength="1500"></textarea></label>'+result
     +'<div class="portal-links"><button type="button" id="close-trial-review" class="button button-outline">Cancel</button><button type="submit" class="button">Save decision</button></div></form></dialog></div>';
+}
+function adminEmail() {
+  const {configured,used,limit}=admin.emailUsage;
+  const {enabled,renewalDays}=admin.notificationSettings;
+  return '<div class="stack"><form id="admin-email-settings" class="panel stack"><h2>Automatic emails</h2>'
+    +'<p class="muted">Turn service emails on or off by event. Sign-up, sign-in and password reset codes are always customer-requested.</p>'
+    +'<div class="notification-grid">'+admin.notificationEvents.map(event=>'<label class="check-label notification-choice">'
+      +'<input type="checkbox" name="'+safe(event.id)+'"'+(enabled[event.id]?' checked':'')+'>'
+      +'<span><strong>'+safe(event.label)+'</strong><small class="muted">'+safe(event.when)+'</small></span></label>').join('')+'</div>'
+    +'<label>Renewal reminder lead time (days)<input type="number" name="renewalDays" min="1" max="30" value="'+safe(renewalDays)+'" required></label>'
+    +result+'<button class="button" type="submit">Save email settings</button></form>'
+    +'<section class="panel stack"><h2>Email delivery</h2>'+note((configured?'SMTP configured. ':'SMTP not configured. ')
+      +used+' of '+limit+' send attempts used in the last 24 hours.')
+    +'<p class="muted">Sent means accepted by the SMTP server. It does not guarantee inbox placement.</p>'
+    +(admin.mail.length?table(['Recipient','Subject','Status','Attempts','Queued at (UTC)'],admin.mail.map(mail=>
+      cells(safe(mail.recipient),safe(mail.subject),status(mail.status),safe(mail.attempts),safe(day(mail.created_at)))).join('')):note('No email has been queued.'))
+    +'</section></div>';
+}
+function accountDialogs() {
+  return '<dialog id="admin-account-dialog" class="console-dialog" aria-labelledby="admin-account-heading"><section class="panel stack">'
+    +'<h2 id="admin-account-heading">Account details</h2><div id="admin-account-body" class="stack"></div>'
+    +'<div class="portal-links"><button class="button button-outline" id="close-admin-account" type="button">Close</button>'
+    +'<button class="button" id="email-from-account" type="button" hidden>Prepare email</button></div></section></dialog>'
+    +'<dialog id="admin-email-dialog" class="console-dialog" aria-labelledby="admin-email-heading"><form id="admin-email-form" class="panel stack">'
+    +'<h2 id="admin-email-heading">Prepare customer email</h2><p id="admin-email-target" class="muted"></p>'
+    +'<label>Email type<select id="admin-email-option" class="control" name="key" required></select></label>'
+    +'<p><strong>Subject:</strong> <span id="admin-email-subject"></span></p>'
+    +'<div class="notice admin-email-preview" id="admin-email-body" aria-label="Email preview"></div>'+result
+    +'<div class="portal-links"><button class="button button-outline" id="close-admin-email" type="button">Close</button>'
+    +'<button class="button" type="submit" disabled>Queue email</button></div></form></dialog>';
+}
+function bindAccountDialogs() {
+  const details=$('#admin-account-dialog'), email=$('#admin-email-dialog');
+  if(!details || !email) return;
+  const select=$('#admin-email-option'), form=$('#admin-email-form'), send=form.querySelector('[type="submit"]');
+  const target=$('#admin-email-target'), subject=$('#admin-email-subject'), preview=$('#admin-email-body');
+  const fromDetails=$('#email-from-account');
+  let selectedCustomer=null, options=[], lastQueued='', sending=false, emailVersion=0, detailVersion=0;
+  const refreshPreview=()=>{
+    const item=options.find(option=>option.key===select.value);
+    subject.textContent=item?.subject || '—'; preview.textContent=item?.body || 'No email type selected.';
+    send.disabled=sending || !item || item.key===lastQueued;
+  };
+  const openEmail=async(id,context='',kind='')=>{
+    if(details.open) details.close();
+    const version=++emailVersion;
+    selectedCustomer=null;options=[];lastQueued='';sending=false;select.replaceChildren();
+    target.textContent='Loading customer and eligible messages…'; refreshPreview(); feedback(form,'');
+    email.showModal();
+    try {
+      const result=await api('/api/admin/mail/customer?user='+encodeURIComponent(id));
+      if(version!==emailVersion || !email.open || !email.isConnected) return;
+      selectedCustomer=result.customer; options=result.options;
+      target.textContent='To: '+selectedCustomer.email+' · '+selectedCustomer.name;
+      select.replaceChildren(...options.map(item=>new Option(item.label,item.key)));
+      const relevant=options.find(item=>context && item.key.endsWith(':'+context)
+        && (kind==='trial'?item.key.startsWith('trial-'):!item.key.startsWith('trial-') && !item.key.startsWith('welcome:')));
+      if(relevant) select.value=relevant.key;
+      refreshPreview();
+    } catch(error) { if(version===emailVersion && email.open) {target.textContent='Customer email could not be prepared.'; feedback(form,error.message);} }
+  };
+  select.onchange=()=>{feedback(form,'');refreshPreview();};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(!selectedCustomer || send.disabled) return;
+    const key=select.value, version=emailVersion;
+    sending=true;send.disabled=true;
+    feedback(form,'Queueing email…');
+    try {
+      await api('/api/admin/mail/customer',{userId:selectedCustomer.id,key});
+      if(version!==emailVersion) return;
+      lastQueued=key;
+      feedback(form,'Email queued. Check the Email tab for the SMTP status.',true);
+    } catch(error) { if(version===emailVersion) feedback(form,error.message); }
+    finally { if(version===emailVersion) {sending=false;refreshPreview();} }
+  };
+  $('#close-admin-account').onclick=()=>details.close();
+  $('#close-admin-email').onclick=()=>email.close();
+  for(const button of root.querySelectorAll('[data-customer-email]')) button.onclick=()=>
+    openEmail(button.dataset.customerEmail,button.dataset.emailContext,button.dataset.emailKind);
+  for(const button of root.querySelectorAll('[data-account-detail]')) button.onclick=async()=>{
+    const box=$('#admin-account-body'), id=button.dataset.accountDetail, version=++detailVersion;
+    box.innerHTML=note('Loading account…'); fromDetails.hidden=true;details.showModal();
+    try {
+      const {account,orders,trial,invoices,chatRecords}=await api('/api/admin/account?user='+encodeURIComponent(id));
+      if(version!==detailVersion || !details.open || !details.isConnected) return;
+      box.innerHTML='<section class="stack"><h3>'+safe(account.name)+'</h3><p>'+safe(account.email)+' · '+refCode(account.reference)
+        +' · '+safe(account.role)+'</p><p class="muted">Joined '+safe(day(account.created_at))+' · '+safe(chatRecords)+' chat messages</p></section>'
+        +'<section><h3>Trial</h3>'+(trial?'<p>'+status(trial.status)+' '+safe(trial.plan_name || trial.device)+' · '+safe(countryName(trial.country))
+          +(trial.expires_at?' · Ends '+safe(day(trial.expires_at)):'')+'</p>':note('No trial requested.'))+'</section>'
+        +'<section><h3>Recent orders</h3>'+(orders.length?table(['Order','Pass','Total','Status','End'],orders.map(order=>
+          cells(refCode(order.reference),safe(order.plan_name),safe(toMoney(order.amount)),status(order.status),order.expires_at?safe(day(order.expires_at)):'—')).join('')):note('No orders.'))
+        +'</section><section><h3>Recent invoices</h3>'+(invoices.length?table(['Invoice','Pass','Quote','Status'],invoices.map(row=>
+          cells(refCode(row.id),safe(row.plan_name),safe(toMoney(row.amount)),safe(row.status))).join('')):note('No invoice requests.'))+'</section>';
+      if(account.role==='customer') {
+        fromDetails.hidden=false;
+        fromDetails.onclick=()=>openEmail(account.id);
+      }
+    } catch(error) { if(version===detailVersion && details.open) box.innerHTML=note(error.message); }
+  };
 }
 function couponEditor(coupon) {
   const ends=coupon?.expires_at ? new Date(new Date(coupon.expires_at).valueOf()-86400000).toISOString().slice(0,10) : '';
@@ -541,7 +672,9 @@ function adminInbox() {
   return '<div class="portal-grid inbox-grid"><aside class="panel stack"><h2>Conversations</h2><div class="stack" id="staff-thread-list">'
     +adminThreadItems(admin.threads)+'</div>'
     +'</aside><section class="panel"><h2>Support chat</h2><div class="chat-messages" id="staff-messages" role="log" aria-live="polite">'
-    +note('Select a conversation.')+'</div><form hidden class="chat-compose" id="staff-chat"><label class="sr-only" for="reply">Reply</label>'
+    +note('Select a conversation.')+'</div><p id="staff-typing" class="chat-typing" role="status" hidden>'
+    +'<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>Visitor is typing…</p>'
+    +'<form hidden class="chat-compose" id="staff-chat"><label class="sr-only" for="reply">Reply</label>'
     +'<input id="reply" name="message" maxlength="1000" required placeholder="Write a reply…"><button class="button button-small" type="submit">Send</button>'
     +result+'</form></section></div>';
 }
@@ -570,20 +703,55 @@ function adminOverview() {
       :note('No payment orders in the last 14 days.'))
     +'<details><summary>Daily order counts (UTC)</summary>'+table(['Date','Orders'],points.map(([date,count])=>cells(safe(date),safe(count))).join(''))+'</details></section></div>';
 }
+let threadRequest=null;
+const staffReadThrough=new Map(), staffReadPending=new Set();
+async function confirmStaffRead() {
+  const thread=activeThread, list=$('#staff-messages');
+  if(!thread || !list || list.dataset.thread!==thread || activeTab!=='Support' || document.hidden || staffReadPending.has(thread)) return;
+  const viewport=list.getBoundingClientRect(), lastSeen=staffReadThrough.get(thread) || 0;
+  const visible=[...list.querySelectorAll('[data-chat-read-id]')].findLast(bubble=>{
+    const bounds=bubble.getBoundingClientRect();
+    return Number(bubble.dataset.chatReadId)>lastSeen && bounds.top<viewport.bottom && bounds.bottom>viewport.top;
+  });
+  if(!visible) return;
+  const seen=Number(visible.dataset.chatReadId);
+  staffReadPending.add(thread);
+  try {
+    await api('/api/admin/chat?thread='+encodeURIComponent(thread),{seen});
+    staffReadThrough.set(thread,seen);
+  } catch { /* Retry when the conversation refreshes. */ }
+  finally { staffReadPending.delete(thread); }
+}
 async function syncThread() {
   if(!activeThread || activeTab!=='Support' || document.hidden) return;
-  const thread=activeThread, list=$('#staff-messages');
+  const thread=activeThread, list=$('#staff-messages'), path='/api/admin/chat?thread='+encodeURIComponent(thread);
+  if(!list || (threadRequest?.thread===thread && threadRequest.list===list)) return;
+  const request={thread,list};
+  threadRequest=request;
   try {
-    const {messages}=await api('/api/admin/chat?thread='+encodeURIComponent(thread));
-    if(thread!==activeThread || !list?.isConnected) return;
-    const key=thread+':'+messages.at(-1)?.id;
-    if(key===messagesKey) return;
-    messagesKey=key;
-    list.innerHTML=messages.map(msg=>'<div class="bubble '+(msg.sender==='staff'?'visitor':'staff')+'"><small>'
-      +safe(msg.name)+'</small>'+safe(msg.body)+'</div>').join('');
-    list.scrollTop=list.scrollHeight;
+    const {messages,visitorTyping}=await api(path);
+    if(threadRequest!==request || thread!==activeThread || activeTab!=='Support' || !list.isConnected || document.hidden) return;
+    const key=thread+':'+messages.map(msg=>msg.id+':'+Number(msg.read===true)).join(',');
+    if(key!==messagesKey) {
+      const scrollTop=list.scrollTop, atBottom=list.dataset.thread!==thread || list.scrollHeight-scrollTop-list.clientHeight<24;
+      messagesKey=key;
+      list.dataset.thread=thread;
+      list.innerHTML=messages.map(msg=>{
+        const own=msg.sender==='staff';
+        const status=label(msg.read?'chatMessageRead':'chatMessageSent');
+        const receipt=own && msg.name==='StreamHarbor Support'?'<span class="chat-receipt'+(msg.read?' read':'')+'" title="'+status
+          +'"><span aria-hidden="true">'+(msg.read?'✓✓':'✓')+'</span><span class="sr-only">'+status+'</span></span>':'';
+        return '<div class="bubble '+(own?'visitor':'staff')+'"'+(!own?' data-chat-read-id="'+safe(msg.id)+'"':'')+'><small>'
+          +safe(msg.name)+'</small>'+safe(msg.body)+receipt+'</div>';
+      }).join('');
+      list.scrollTop=atBottom?list.scrollHeight:scrollTop;
+    }
+    $('#staff-typing').hidden=!visitorTyping;
     $('#staff-chat').hidden=false;
-  } catch(error) { if(list?.isConnected) list.innerHTML=note(error.message); }
+    confirmStaffRead();
+  } catch(error) {
+    if(threadRequest===request && thread===activeThread && activeTab==='Support' && list.isConnected && list.dataset.thread!==thread) list.innerHTML=note(error.message);
+  } finally { if(threadRequest===request) threadRequest=null; }
 }
 async function staff() {
   if(!boot.user) return authBox();
@@ -591,13 +759,27 @@ async function staff() {
     root.innerHTML=title('Staff access required','STREAMHARBOR TV')+note('This account does not have access to the admin workspace.');
     return;
   }
-  const filter=billingLookup && ['Orders','Invoices'].includes(activeTab)?'?reference='+encodeURIComponent(billingLookup):'';
-  admin=await api('/api/admin'+filter);
-  clearInterval(threadTimer);messagesKey=undefined;
-  const owner=admin.user.role==='owner';
-  const tabs=['Overview','Orders','Trials','Invoices','Support',...(owner?['Reviews','Plans','Site Content','Coupons','Accounts','Settings','Integrations','Email','Audit']:[])];
+  const tabs=['Overview','Orders','Trials','Invoices','Support',...(boot.user.role==='owner'
+    ?['Reviews','Plans','Site Content','Coupons','Accounts','Settings','Integrations','Email','Audit']:[])];
   if(!tabs.includes(activeTab)) activeTab='Overview';
-  const stats=[['Customers',admin.stats.customers],['Awaiting setup',admin.stats.waiting],['Active passes',admin.stats.active],['Recorded revenue',toMoney(admin.stats.collected)]];
+  const version=++adminRenderVersion;
+  const params=new URLSearchParams({section:activeTab});
+  if(billingLookup && ['Orders','Invoices'].includes(activeTab)) params.set('reference',billingLookup);
+  if(Object.hasOwn(listPages,activeTab)) params.set('page',listPages[activeTab]);
+  if(activeTab==='Accounts') {
+    params.set('q',accountLookup);params.set('filter',accountFilter);params.set('page',accountPage);
+  }
+  clearInterval(threadTimer);messagesKey=undefined;
+  root.setAttribute('aria-busy','true');
+  let response;
+  try { response=await api('/api/admin?'+params); }
+  catch(error) { if(version===adminRenderVersion) throw error; return; }
+  finally { if(version===adminRenderVersion) root.removeAttribute('aria-busy'); }
+  if(version!==adminRenderVersion) return;
+  admin=response;
+  const owner=admin.user.role==='owner';
+  const stats=activeTab==='Overview'?[['Customers',admin.stats.customers],['Awaiting pass',admin.stats.waiting],['Active passes',admin.stats.active],
+    ['Active trials',admin.overview.activeTrials],['Chat records',admin.overview.chatRecords],['Recorded revenue',toMoney(admin.stats.collected)]]:[];
   const content={
     Overview:adminOverview,
     Orders:adminOrders,
@@ -617,26 +799,44 @@ async function staff() {
       +'<div class="integration-grid" id="integration-cards" aria-live="polite"><p class="notice">Checking connections…</p></div></section>',
     Coupons:()=>'<div class="admin-coupons">'+couponEditor()+admin.coupons.map(couponEditor).join('')+'</div>',
     Accounts:adminUsers,
-    Email:()=>'<div class="panel stack"><h2>Email delivery</h2>'+note((admin.emailUsage.configured?'Email provider configured. ':'Email provider not configured. ')+
-      admin.emailUsage.used+' of '+admin.emailUsage.limit+' send attempts used in the last 24 hours.')+(admin.mail.length?table(['Recipient','Subject','Status','Attempts'],admin.mail.map(mail=>
-      cells(safe(mail.recipient),safe(mail.subject),status(mail.status),safe(mail.attempts))).join('')):note('No email has been queued.'))+'</div>',
+    Email:adminEmail,
     Audit:()=>'<div class="panel"><h2>Audit log</h2>'+(admin.audit.length?table(['Staff account','Action','Record','Date'],admin.audit.map(entry=>
       cells(safe(entry.actor),safe(entry.action),safe(entry.subject),safe(day(entry.created_at)))).join('')):note('No admin changes have been recorded.'))+'</div>',
   };
   root.innerHTML=title('Admin workspace','STREAMHARBOR OPERATIONS','Signed in as '+admin.user.email+' · '+admin.user.role)
-    +'<div class="stats">'+stats.map(([key,value])=>'<article class="stat"><span>'+safe(key)+'</span><strong>'+safe(value)+'</strong></article>').join('')
-    +'</div><div class="admin-layout"><nav class="portal-tabs admin-nav" aria-label="Admin sections">'+tabs.map(tab=>'<button type="button" data-admin-tab="'+safe(tab)+'" aria-pressed="'
-      +(tab===activeTab)+'">'+safe(tab)+'</button>').join('')+'<button type="button" id="refresh-admin">Refresh</button></nav><section class="admin-content">'+content[activeTab]()+'</section></div>';
+    +(stats.length?'<div class="stats">'+stats.map(([key,value])=>'<article class="stat"><span>'+safe(key)+'</span><strong>'+safe(value)+'</strong></article>').join('')+'</div>':'')
+    +'<div class="admin-layout"><nav class="portal-tabs admin-nav" aria-label="Admin sections">'+tabs.map(tab=>'<button type="button" data-admin-tab="'+safe(tab)+'" aria-pressed="'
+      +(tab===activeTab)+'">'+safe(tab==='Accounts'?'All users':tab)+'</button>').join('')
+    +'<button type="button" id="refresh-admin">Refresh</button></nav><section class="admin-content">'+content[activeTab]()+'</section></div>'
+    +(owner&&['Accounts','Orders','Trials'].includes(activeTab)?accountDialogs():'');
   for(const button of document.querySelectorAll('[data-admin-tab]')) button.onclick=()=>{activeTab=button.dataset.adminTab;staff().catch(showFatal);};
   $('#refresh-admin').onclick=()=>staff().catch(showFatal);
+  onSubmit('#admin-account-search',async values=>{
+    accountLookup=String(values.get('q')).trim();accountFilter=String(values.get('filter'));accountPage=1;
+    await staff();
+    $('#admin-account-search [name=q]')?.focus({preventScroll:true});
+  });
+  for(const button of root.querySelectorAll('[data-account-page]')) button.onclick=()=>{
+    accountPage=Number(button.dataset.accountPage);staff().catch(showFatal);
+  };
+  for(const button of root.querySelectorAll('[data-record-page]')) button.onclick=()=>{
+    listPages[activeTab]=Number(button.dataset.recordPage);staff().catch(showFatal);
+  };
+  onSubmit('#admin-email-settings',async(values,form)=>{
+    const enabled=Object.fromEntries(admin.notificationEvents.map(event=>[event.id,values.has(event.id)]));
+    const {settings}=await api('/api/admin/mail/settings',{enabled,renewalDays:Number(values.get('renewalDays'))});
+    admin.notificationSettings=settings;feedback(form,'Email settings saved.',true);
+  });
+  bindAccountDialogs();
   onSubmit('#billing-search',async values=>{
     billingLookup=String(values.get('reference')).trim();
+    listPages.Orders=listPages.Invoices=1;
     await staff();$('#billing-reference')?.focus({preventScroll:true});
   });
   const clearBillingSearch=$('#clear-billing-search');
   if(clearBillingSearch) clearBillingSearch.onclick=()=>{
     const form=$('#billing-search');
-    billingLookup='';
+    billingLookup='';listPages.Orders=listPages.Invoices=1;
     staff().then(()=>$('#billing-reference')?.focus({preventScroll:true})).catch(error=>feedback(form,error.message));
   };
   onSubmit('#store-support-settings',async(values,form)=>{
@@ -663,7 +863,7 @@ async function staff() {
     button.disabled=true;
     try {
       const receipt=await api('/api/admin/invoice/paid',{id:form.elements.id.value,received:true});
-      $('#invoice-review').close();billingLookup=receipt.reference || receipt.orderId;activeTab='Orders';await staff();
+      $('#invoice-review').close();billingLookup=receipt.reference || receipt.orderId;listPages.Orders=listPages.Invoices=1;activeTab='Orders';await staff();
     }
     catch(error) { feedback(form,error.message); }
     finally { button.disabled=false; }
@@ -719,12 +919,26 @@ async function staff() {
     catch(error) { $('#user-error').textContent=error.message;button.disabled=false; }
   };
   if(activeTab==='Support'){
-    let lastTyping=0, queuePoll=0, loadingQueue=false;
+    let lastTyping=0, typingThread=null, queuePoll=0, loadingQueue=false;
     const inbox=$('#staff-thread-list');
+    const list=$('#staff-messages'), form=$('#staff-chat');
+    list.addEventListener('scroll',confirmStaffRead,{passive:true});
+    const sendTyping=(active)=>{
+      const thread=active?activeThread:typingThread;
+      const now=Date.now();
+      if(!thread || (active && (document.hidden || (thread===typingThread && now-lastTyping<2800)))) return;
+      typingThread=active?thread:null;
+      lastTyping=active?now:0;
+      api('/api/admin/chat?thread='+encodeURIComponent(thread),{typing:active}).catch(()=>{});
+    };
     inbox.onclick=event=>{
       const button=event.target.closest('[data-thread]');
-      if(!button) return;
+      if(!button || activeThread===button.dataset.thread) return;
+      sendTyping(false);
       activeThread=button.dataset.thread;messagesKey=undefined;
+      delete list.dataset.thread;
+      list.innerHTML=note('Loading conversation…');
+      form.reset();form.hidden=true;$('#staff-typing').hidden=true;
       for(const peer of inbox.querySelectorAll('[data-thread]')) peer.setAttribute('aria-pressed',String(peer===button));
       syncThread();
     };
@@ -741,14 +955,16 @@ async function staff() {
       finally { loadingQueue=false; }
     }
     onSubmit('#staff-chat',async(values,form)=>{
-      await api('/api/admin/chat?thread='+encodeURIComponent(activeThread),{message:values.get('message')});form.reset();await syncThread();
+      const thread=activeThread;
+      if(!thread || list.dataset.thread!==thread) return;
+      await api('/api/admin/chat?thread='+encodeURIComponent(thread),{message:values.get('message')});
+      if(thread!==activeThread || !form.isConnected) return;
+      form.reset();sendTyping(false);await syncThread();
     });
-    $('#reply').oninput=event=>{
-      if(!activeThread || !event.target.value || Date.now()-lastTyping<2800) return;
-      lastTyping=Date.now();api('/api/admin/chat?thread='+encodeURIComponent(activeThread),{typing:true}).catch(()=>{});
-    };
+    $('#reply').oninput=event=>sendTyping(Boolean(event.target.value.trim()));
+    $('#reply').onblur=()=>sendTyping(false);
     await syncThread();
-    threadTimer=setInterval(()=>{syncThread();if(++queuePoll%2===0) syncQueue();},3000);
+    threadTimer=setInterval(()=>{syncThread();if(++queuePoll%3===0) syncQueue();},2500);
   }
   if(activeTab==='Reviews'){
     const panel=$('#review-queue'), refresh=$('#review-queue-refresh'), feedback=$('#review-queue-status');

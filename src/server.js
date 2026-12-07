@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { openStore, transaction, expirationFrom, tursoSettings } from './store.js';
-import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget, mailCheckFailure } from './services.js';
+import { secret, hash, passwordHash, passwordMatches, integrations, startMailWorker, regionalPrice, createMailBudget, mailCheckFailure } from './services.js';
+import { createNotifications, notificationEvents } from './notifications.js';
+import { createAdminData } from './admin-data.js';
 import { agentRequestText, agentSupport, answerSupport, supportTopicAnswer, supportTopicQuestion } from './support.js';
 import { createChat } from './chat.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
@@ -49,10 +51,13 @@ const staticFiles = new Map([
   ...['arena','city','cinema','tv','culture','desert'].map(name => ['/media/'+name+'.webp','media/'+name+'.webp']),
 ]);
 const uiAssets=new Set([...staticFiles.keys()].filter(route=>/^\/[^/]+\.(?:css|js|svg)$/.test(route)));
+const builtAssets=new Map();
 const assetHash=createHash('sha256');
 for (const route of uiAssets) {
   assetHash.update(route+'\0');
-  assetHash.update(readFileSync(new URL(staticFiles.get(route),publicRoot)));
+  const file=staticFiles.get(route), bytes=readFileSync(new URL(file,publicRoot));
+  builtAssets.set(file,bytes);
+  assetHash.update(bytes);
 }
 const uiPrefix='/assets/'+assetHash.digest('hex').slice(0,12);
 for (const route of uiAssets) staticFiles.set(uiPrefix+route,staticFiles.get(route));
@@ -127,10 +132,12 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const budget=createMailBudget(db,dailyLimit);
   const reviews=createReviews(db);
   const chat=createChat(db);
+  const notifications=createNotifications(db,base,requireOk);
+  const adminData=createAdminData({db,chat,storeSettings,budget,smtp,notifications,notificationEvents,requireOk});
   const confirmationUrl=(reference)=>new URL('/order-confirmation?order='+encodeURIComponent(reference),base).href;
   async function welcome(id,name,email) {
     const {reference}=await db.prepare('SELECT reference FROM customer_references WHERE user_id=?').get(id);
-    await queueMail(db,'welcome:'+id,email,'StreamHarbor TV: Welcome aboard',
+    await notifications.automatic('welcome:'+id,email,'StreamHarbor TV: Welcome aboard',
       'Hi '+name+',\nYour StreamHarbor TV account is ready. Browse passes, check compatible devices and manage orders from your account.\n'
       +'Customer ID: '+reference+'\n'+new URL('/account',base).href);
   }
@@ -150,18 +157,28 @@ export async function createApp({ env = process.env, path, workers = true, strip
     };
   }
   let catalog;
-  function publicCatalog() {
-    if (catalog && catalog.expires>Date.now()) return catalog.data;
-    const data=Promise.all([
-      db.prepare('SELECT name,months,amount,connections FROM plans WHERE enabled=1 ORDER BY months').all(),
-      storeSettings(),reviews.published(),
-    ]).then(([plans,settings,reviews])=>({plans,settings,reviews})).catch(error=>{
-      if (catalog?.data===data) catalog=undefined;
-      console.error('Public catalog:',error.code || error.name);
-      return undefined;
+  async function publicCatalog(includeReviews=false) {
+    if (!catalog || catalog.expires<=Date.now()) {
+      const entry={expires:Date.now()+60000};
+      entry.data=Promise.all([
+        db.prepare('SELECT id,name,months,amount,connections,enabled FROM plans WHERE enabled=1 ORDER BY months').all(),
+        storeSettings(),
+      ]).then(([plans,settings])=>({plans,settings})).catch(error=>{
+        if (catalog===entry) catalog=undefined;
+        console.error('Public catalog:',error.code || error.name);
+        return undefined;
+      });
+      catalog=entry;
+    }
+    const entry=catalog;
+    if(!includeReviews) return entry.data;
+    entry.reviews ??= reviews.published().catch(error=>{
+      entry.reviews=undefined;
+      console.error('Public reviews:',error.code || error.name);
+      return [];
     });
-    catalog={expires:Date.now()+60000,data};
-    return data;
+    const [data,list]=await Promise.all([entry.data,entry.reviews]);
+    return data?{...data,reviews:list}:undefined;
   }
   try {
     if (env.OWNER_EMAIL || env.OWNER_PASSWORD) {
@@ -181,9 +198,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
     await db.close();
     throw error;
   }
-  const stopMailWorker = workers && smtp ? startMailWorker(db,smtp,env.MAIL_FROM,base,budget) : null;
+  const stopMailWorker = workers && smtp ? startMailWorker(db,smtp,env.MAIL_FROM,base,budget,noticesAt=>notifications.schedule(noticesAt)) : null;
   const buckets = new Map();
-  const typingExpiry=new Map();
   function limit(req, key, cap) {
     const now = Date.now();
     if (buckets.size > 2000) for (const [id, bucket] of buckets) if (bucket.end < now) buckets.delete(id);
@@ -258,7 +274,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
       const state = (await db.prepare("UPDATE orders SET status='paid',payment_ref=?,paid_at=? WHERE id=? AND status='pending'")
         .run(reference,new Date().toISOString(),order.id));
       if (!state.changes) return;
-      await queueMail(db,'receipt:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Order confirmed',
+      await notifications.automatic('receipt:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Order confirmed',
         'Order reference: '+order.reference+'\nPass: '+order.plan_name+' ('+order.months+' month(s))\nAmount paid: EUR '+(order.amount/100).toFixed(2)
         +'\nYour order is confirmed. Setup will appear after activation.\n'+confirmationUrl(order.reference));
     });
@@ -266,7 +282,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   async function markFailed(order) {
     await transaction(db, async () => {
       if (!(await db.prepare("UPDATE orders SET status='failed' WHERE id=? AND status='pending'").run(order.id)).changes) return;
-      await queueMail(db,'failed:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Payment not completed',
+      await notifications.automatic('failed:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Payment not completed',
         'Order reference: '+order.reference+'\nPayment was not completed. Choose a pass and prepare an invoice at '+new URL('/#plans',base).href);
     });
   }
@@ -298,8 +314,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const file = staticFiles.get(route);
         try {
           const [fileBytes,catalogData]=await Promise.all([
-            readFile(new URL(file,publicRoot)),route === '/' || route === '/plans' ? publicCatalog()
-              : ['/devices','/help','/trial'].includes(route) ? storeSettings().then(settings=>({settings})).catch(()=>undefined) : undefined,
+            !local && builtAssets.has(file)?builtAssets.get(file):readFile(new URL(file,publicRoot)),
+            ['/', '/plans','/devices','/help','/trial'].includes(route)?publicCatalog(route==='/'):undefined,
           ]);
           const html=route === '/' || publicPages.has(route)
             ? renderPublicHtml(fileBytes.toString('utf8'),route,base,publicPages,catalogData)
@@ -334,15 +350,17 @@ export async function createApp({ env = process.env, path, workers = true, strip
         return json(res,{ received:true });
       }
       if (post) requireOk(req.headers.origin === base.origin,403,'Invalid request origin.');
+      if (get && route === '/api/health') return json(res,{ up:true });
       const user = route.startsWith('/api/') ? (await actor(req)) : null;
       if (get && route === '/api/bootstrap') {
-        const [settings,plans]=await Promise.all([storeSettings(),db.prepare('SELECT * FROM plans WHERE enabled=1 ORDER BY months').all()]);
+        const data=await publicCatalog();
+        requireOk(data,503,'Store details are temporarily unavailable.');
+        const {settings,plans}=data;
         const whatsapp=settings.whatsappEnabled?settings.whatsappNumber:'';
         return json(res,{ user, google:Boolean(google), emailCode:Boolean(smtp), payments:false,
           whatsapp,invoiceAssistance:settings.invoiceEnabled,supportEmail:settings.supportEmail,trialHours:settings.trialHours,
-          storefront:settings.storefront,autoAnswers:settings.autoAnswers,regions, channelCount, plans });
+          storefront:settings.storefront,autoAnswers:settings.autoAnswers,guestChat:Boolean(cookieOf(req,'yasir_chat')),regions, channelCount, plans });
       }
-      if (get && route === '/api/health') return json(res,{ up:true });
       if (get && route === '/api/region/price') {
         const country=url.searchParams.get('country');
         requireOk(regions.includes(country),404,'This country is not listed.');
@@ -528,7 +546,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
           requireOk(!planId || plan,404,'This plan is unavailable.');
           requireOk((await db.prepare('INSERT OR IGNORE INTO trials(user_id,device,country) VALUES (?,?,?)').run(user.id,device,country)).changes,409,'A trial has already been requested for this account.');
           if(plan) await db.prepare('INSERT INTO trial_plans(user_id,plan_id,plan_name) VALUES (?,?,?)').run(user.id,plan.id,plan.name);
-          await queueMail(db,'trial-request:'+user.id,user.email,'StreamHarbor TV: Trial request received',
+          await notifications.automatic('trial-request:'+user.id,user.email,'StreamHarbor TV: Trial request received',
             'We’ve received your trial request. Check the request status at '+new URL('/trial',base).href+'.');
         });
         return json(res,{ trial:(await trialOf(user)) },201);
@@ -557,7 +575,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
           const id='INV-'+randomUUID().slice(0,13).replace('-','').toUpperCase();
           await db.prepare(`INSERT INTO invoice_requests(id,user_id,plan_id,plan_name,months,connections,country,coupon,amount)
             VALUES (?,?,?,?,?,?,?,?,?)`).run(id,user.id,plan.id,plan.name,plan.months,plan.connections,body.country,code,total);
-          await queueMail(db,'invoice:'+id,user.email,'StreamHarbor TV: Invoice request received',
+          await notifications.automatic('invoice:'+id,user.email,'StreamHarbor TV: Invoice request received',
             'We received your invoice request.\nInvoice reference: '+id+'\nPass: '+plan.name+' ('+plan.months+' month(s))\nQuoted total: EUR '
             +(total/100).toFixed(2)+'\nNo payment has been taken. Continue with your reference in Live Chat or WhatsApp.');
           return id;
@@ -569,18 +587,23 @@ export async function createApp({ env = process.env, path, workers = true, strip
         throw new HttpError(410,'Online checkout has ended. Prepare an invoice to continue.');
       }
       if (get && route === '/api/chat/unread') return json(res,{ unread:(await unread(chatIdentity(req,user))) });
+      if (post && route === '/api/chat/typing') {
+        limit(req,'chat-typing',60);
+        const identity=chatIdentity(req,user);
+        const {typing}=await requestBody(req);
+        requireOk(typeof typing==='boolean',400,'Invalid typing state.');
+        if (identity) await chat.setTyping(identity,'visitor',typing);
+        return json(res,{ok:true});
+      }
       if (post && route === '/api/chat/read') {
         const identity=chatIdentity(req,user);
         const {seen}=await requestBody(req);
         requireOk(Number.isSafeInteger(seen) && seen>0,400,'Invalid message reference.');
-        if(identity) {
-          const latest=(await db.prepare(`SELECT max(id) AS id FROM messages WHERE ${identity.column}=? AND id<=?`).get(identity.key,seen)).id;
-          if(latest) await db.prepare(`INSERT INTO chat_reads(subject,seen) VALUES (?,?) ON CONFLICT(subject) DO UPDATE SET seen=max(seen,excluded.seen)`).run(identity.subject,latest);
-        }
+        if(identity) requireOk(await chat.markRead(identity,'visitor',seen),404,'This message is unavailable.');
         return json(res,{ unread:(await unread(identity)) });
       }
       if (route === '/api/chat' && (get || post)) {
-        const guestToken=cookieOf(req,'yasir_chat');
+        const guestToken=field(cookieOf(req,'yasir_chat'),100);
         const guest = !user && (guestToken || (post ? secret() : ''));
         if (!user && guest && !guestToken) cookie(res,'yasir_chat',guest,sessionLife,secure);
         const identity=user?{column:'user_id',key:user.id,subject:'user:'+user.id}
@@ -598,6 +621,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
             if(selected) requireOk(message,400,'Choose an available support topic.');
             requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
             await transaction(db,async()=>{
+              if(action==='message') await chat.setTyping(identity,'visitor',false);
               if(await chat.existingHandoff(identity)) {
                 requireOk(!selected,409,'A support agent has been requested. Quick Answers are paused for this conversation.');
                 if(action==='message') await chat.addVisitor(identity,message,user?.name || 'Guest');
@@ -616,7 +640,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
             });
           }
         }
-        return json(res,{...(await chat.view(identity)),staffTyping:Boolean(identity && typingExpiry.get(identity.key)>Date.now())});
+        return json(res,await chat.view(identity));
       }
       if (route==='/api/admin/reviews' && (get || post)) {
         requireOwner(user);
@@ -664,79 +688,71 @@ export async function createApp({ env = process.env, path, workers = true, strip
       }
       if (get && route === '/api/admin') {
         requireStaff(user);
-        const owner=user.role==='owner';
-        const lookup=field(url.searchParams.get('reference'),36), reference=lookup.toUpperCase();
-        requireOk(lookup.length<=36,400,'Enter a reference up to 36 characters.');
-        const stats = (await db.prepare(`SELECT (SELECT count(*) FROM users WHERE role='customer') AS customers,
-          count(CASE WHEN status='paid' THEN 1 END) AS waiting,
-          count(CASE WHEN status='active' AND expires_at>? THEN 1 END) AS active,
-          coalesce(sum(CASE WHEN status IN ('paid','active') THEN amount ELSE 0 END),0) AS collected
-          FROM orders WHERE mode IN ('stripe','support-invoice')`).get(new Date().toISOString()));
-        const pendingTrials=(await db.prepare("SELECT count(*) AS total FROM trials WHERE status='pending'").get()).total;
-        const openInvoices=(await db.prepare("SELECT count(*) AS total FROM invoice_requests WHERE status='requested'").get()).total;
-        const openChats=(await db.prepare(`SELECT count(*) AS total FROM messages m
-          WHERE m.sender='visitor' AND m.id IN (SELECT max(id) FROM messages
-          WHERE name!='StreamHarbor Assistant' OR sender='visitor' GROUP BY coalesce(user_id,guest_id))
-          AND NOT EXISTS(SELECT 1 FROM assistant_reply_state r WHERE r.source_id=m.id AND r.resolution='solved')`).get()).total;
-        const orderActivity=(await db.prepare(`SELECT substr(created_at,1,10) AS day,count(*) AS total FROM orders
-          WHERE mode IN ('stripe','support-invoice') AND created_at >= datetime('now','start of day','-13 days') GROUP BY day ORDER BY day`).all());
-        const settings=await storeSettings();
-        return json(res,{ stats, user, overview:{ pendingTrials,openChats,openInvoices,orderActivity },trialHours:settings.trialHours,
-          settings:owner?settings:null,
-          emailUsage:owner?{...(await budget.status()),configured:Boolean(smtp)}:null,
-          invoices:(await db.prepare(`SELECT i.*,u.name,u.email,o.id AS order_id,r.reference AS order_reference
-            FROM invoice_requests i JOIN users u ON u.id=i.user_id
-            LEFT JOIN orders o ON o.mode='support-invoice' AND o.payment_ref=i.id
-            LEFT JOIN order_references r ON r.order_id=o.id
-            ${lookup?`WHERE i.id=? OR r.reference=? OR o.id=?
-              OR i.user_id=(SELECT user_id FROM customer_references WHERE reference=?)`:''}
-            ORDER BY i.rowid DESC LIMIT 100`).all(...(lookup?[reference,reference,lookup,reference]:[]))),
-          orders:(await db.prepare(`SELECT o.id,r.reference,o.plan_name,o.months,o.amount,o.status,o.created_at,o.expires_at,o.mode,
-            u.email,u.name,c.reference AS customer_reference,i.id AS invoice_reference,coalesce(d.code,i.coupon) AS coupon
-            FROM orders o JOIN users u ON u.id=o.user_id JOIN order_references r ON r.order_id=o.id
-            JOIN customer_references c ON c.user_id=u.id LEFT JOIN order_discounts d ON d.order_id=o.id
-            LEFT JOIN invoice_requests i ON o.mode='support-invoice' AND o.payment_ref=i.id
-            WHERE o.mode IN ('stripe','support-invoice')
-            ${lookup?`AND (o.id IN (?,(SELECT order_id FROM order_references WHERE reference=?))
-              OR (o.mode='support-invoice' AND o.payment_ref=?)
-              OR o.user_id=(SELECT user_id FROM customer_references WHERE reference=?))`:''}
-            ORDER BY o.rowid DESC LIMIT 100`).all(...(lookup?[lookup,reference,reference,reference]:[]))),
-          threads:await chat.threads(),
-          plans:owner ? (await db.prepare('SELECT * FROM plans ORDER BY months').all()) : [],
-          coupons:owner ? (await db.prepare(`SELECT coupons.*, (SELECT count(*) FROM order_discounts d JOIN orders o ON o.id=d.order_id
-            WHERE d.code=coupons.code AND o.status IN ('paid','active','refunded')) AS redeemed FROM coupons ORDER BY rowid DESC LIMIT 200`).all()) : [],
-          users:owner ? (await db.prepare(`SELECT u.id,u.name,u.email,u.role,u.created_at,c.reference FROM users u
-            JOIN customer_references c ON c.user_id=u.id ORDER BY u.rowid DESC LIMIT 100`).all()) : [],
-          trials:(await db.prepare(`SELECT trials.user_id,trials.status,trials.device,trials.country,trials.expires_at,trials.created_at,users.name,users.email,trial_plans.plan_name
-            FROM trials JOIN users ON users.id=trials.user_id LEFT JOIN trial_plans ON trial_plans.user_id=trials.user_id ORDER BY trials.rowid DESC LIMIT 100`).all()),
-          audit:owner ? (await db.prepare('SELECT actor,action,subject,created_at FROM audit ORDER BY id DESC LIMIT 100').all()) : [],
-          mail:owner ? (await db.prepare(`SELECT recipient,subject,status,attempts,created_at FROM mail WHERE NOT EXISTS
-            (SELECT 1 FROM orders WHERE orders.mode NOT IN ('stripe','support-invoice') AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)
-            ORDER BY id DESC LIMIT 100`).all()) : [] });
+        return json(res,await adminData.read(user,url));
+      }
+      if (get && route==='/api/admin/account') {
+        requireOwner(user);
+        limit(req,'admin-account',60);
+        const id=field(url.searchParams.get('user'),80);
+        requireOk(/^[a-z0-9_-]{1,80}$/i.test(id),400,'Choose a valid account.');
+        return json(res,await adminData.customer(id));
+      }
+      if (post && route==='/api/admin/mail/settings') {
+        requireOwner(user);
+        const input=await requestBody(req);
+        const settings=await transaction(db,async()=>{
+          const saved=await notifications.save(input);
+          await audit(user,'email.settings-updated','notifications');
+          return saved;
+        });
+        return json(res,{settings});
+      }
+      if ((get || post) && route==='/api/admin/mail/customer') {
+        requireOwner(user);
+        limit(req,post?'manual-email':'email-preview',post?20:60);
+        const input=post?await requestBody(req):null;
+        const id=field(get?url.searchParams.get('user'):input.userId,80);
+        requireOk(/^[a-z0-9_-]{1,80}$/i.test(id),400,'Choose a valid account.');
+        if(get) return json(res,await notifications.customer(id));
+        requireOk(smtp,503,'Configure the SMTP connection before sending email.');
+        const key=field(input.key,160);
+        requireOk(key && key.length<=160,400,'Choose an email for this account.');
+        const result=await transaction(db,async()=>{
+          const queued=await notifications.manual(id,key);
+          await audit(user,'email.manually-queued',id+':'+key);
+          return queued;
+        });
+        return json(res,result,202);
       }
       if (route === '/api/admin/chat' && (get || post)) {
         requireStaff(user);
         const thread=field(url.searchParams.get('thread'),64);
         const target=(await db.prepare('SELECT user_id,guest_id FROM messages WHERE user_id=? OR guest_id=? LIMIT 1').get(thread,thread));
         requireOk(target,404,'Conversation not found.');
+        const identity=target.user_id?{column:'user_id',key:target.user_id,subject:'user:'+target.user_id}
+          :{column:'guest_id',key:target.guest_id,subject:'guest:'+target.guest_id};
         if (post) {
           const body=await requestBody(req);
-          if(body.typing===true) {
+          if(Object.hasOwn(body,'typing')) {
             limit(req,'staff-typing',60);
-            const now=Date.now();
-            for(const [key,expiry] of typingExpiry) if(expiry<=now) typingExpiry.delete(key);
-            typingExpiry.set(thread,now+6500);
+            requireOk(typeof body.typing==='boolean',400,'Invalid typing state.');
+            await chat.setTyping(identity,'staff',body.typing);
+            return json(res,{ok:true});
+          }
+          if(Object.hasOwn(body,'seen')) {
+            requireOk(Number.isSafeInteger(body.seen) && body.seen>0,400,'Invalid message reference.');
+            requireOk(await chat.markRead(identity,'staff',body.seen),404,'This message is unavailable.');
             return json(res,{ok:true});
           }
           const message=field(body.message,1000);
           requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
           await transaction(db,async()=>{
             await db.prepare("INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,'staff',?,?)").run(target.user_id,target.guest_id,message,'StreamHarbor Support');
-            await chat.finishHandoff((target.user_id?'user:':'guest:')+thread);
+            await chat.finishHandoff(identity.subject);
+            await chat.setTyping(identity,'staff',false);
           });
-          typingExpiry.delete(thread);
         }
-        return json(res,{ messages:await chat.staffHistory(thread) });
+        return json(res,await chat.staffHistory(identity));
       }
       if (post && route === '/api/admin/activate') {
         requireStaff(user);
@@ -751,12 +767,12 @@ export async function createApp({ env = process.env, path, workers = true, strip
         }
         const expires=expirationFrom(order.months);
         await transaction(db,async ()=>{
-          await db.prepare("UPDATE orders SET status='active',expires_at=?,access_url=?,setup_note=? WHERE id=? AND status='paid'")
-            .run(expires,access || null,note || null,order.id);
+          requireOk((await db.prepare("UPDATE orders SET status='active',expires_at=?,access_url=?,setup_note=? WHERE id=? AND status='paid'")
+            .run(expires,access || null,note || null,order.id)).changes,409,'This order is no longer waiting for activation.');
           await audit(user,'order.activated',order.id);
-          await queueMail(db,'active:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Your pass is active',
-            'Order reference: '+order.reference+'\nView your device setup instructions at '+new URL('/account',base).href
-              +'. Your access expires on '+expires.slice(0,10)+'.');
+          await notifications.automatic('active:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Your pass is active',
+            'Order reference: '+order.reference+'\nPass: '+order.plan_name+'\nAccess ends on '+expires.slice(0,10)+' (UTC).'
+              +'\nSign in to view your setup instructions:\n'+new URL('/account',base).href);
         });
         return json(res,{ ok:true });
       }
@@ -770,8 +786,11 @@ export async function createApp({ env = process.env, path, workers = true, strip
           const expires=action==='active'?new Date(Date.now()+(await storeSettings()).trialHours*3_600_000).toISOString():null;
           requireOk((await db.prepare("UPDATE trials SET status=?,note=?,expires_at=? WHERE user_id=? AND status='pending'").run(action,note || null,expires,id)).changes,409,'This trial was already reviewed.');
           await audit(user,'trial.'+action,id);
-          await queueMail(db,'trial-decision:'+id,(await userOf(id)).email,action==='active'?'StreamHarbor TV: Your trial is ready':'StreamHarbor TV: Trial request update',
-            'Check your trial status and any instructions at '+new URL('/trial',base).href+'.');
+          const starts=action==='active';
+          await notifications.automatic((starts?'trial-start:':'trial-declined:')+id,(await userOf(id)).email,
+            starts?'StreamHarbor TV: Your trial has started':'StreamHarbor TV: Trial request update',
+            (starts?'Your free trial is active until '+expires.slice(0,16).replace('T',' ')+' UTC. Sign in for setup instructions.'
+              :'We reviewed your trial request. See the status in your account.')+'\n'+new URL('/trial',base).href);
         });
         return json(res,{ ok:true });
       }
@@ -788,7 +807,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         await transaction(db,async ()=>{
           if (!(await db.prepare("UPDATE orders SET status='refunded',access_url=NULL,setup_note=NULL WHERE id=? AND status IN ('paid','active')").run(order.id)).changes) return;
           await audit(user,'order.refunded',order.id);
-          await queueMail(db,'refund:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Order refunded',
+          await notifications.automatic('refund:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Order refunded',
             'Order reference: '+order.reference+'\nYour order was refunded.');
         });
         return json(res,{ ok:true });
@@ -865,7 +884,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
           await db.prepare("UPDATE invoice_requests SET status='closed' WHERE id=?").run(id);
           await audit(user,'invoice.payment-recorded',id);
           const {reference}=await db.prepare('SELECT reference FROM order_references WHERE order_id=?').get(order);
-          await queueMail(db,'receipt:'+order,invoice.email,'StreamHarbor TV: Payment confirmed',
+          await notifications.automatic('receipt:'+order,invoice.email,'StreamHarbor TV: Order confirmed',
             'We recorded payment for your invoice.\nOrder reference: '+reference+'\nInvoice reference: '+id+'\nPass: '+invoice.plan_name
             +'\nAmount paid: EUR '+(invoice.amount/100).toFixed(2)+'\nYour device setup will appear after activation.\n'+confirmationUrl(reference));
           return {orderId:order,reference};

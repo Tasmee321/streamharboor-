@@ -102,20 +102,17 @@ export function createMailBudget(db, limit) {
   };
 }
 
-export function startMailWorker(db, smtp, from, base, budget) {
-  let running=null, stopping=false;
+export function startMailWorker(db, smtp, from, base, budget, schedule=()=>{}) {
+  let running=null, stopping=false, nextSchedule=0;
   async function work() {
     try {
-      const now = new Date();
-      const threshold = new Date(now.valueOf() + 3 * 86400_000);
-      const expiring = (await db.prepare(`SELECT orders.id,users.email,orders.expires_at,r.reference FROM orders JOIN users ON users.id=orders.user_id
-        JOIN order_references r ON r.order_id=orders.id
-        WHERE orders.mode IN ('stripe','support-invoice') AND orders.status='active' AND expires_at BETWEEN ? AND ?
-        AND NOT EXISTS (SELECT 1 FROM mail WHERE message_key='expiry:' || orders.id) LIMIT 100`).all(now.toISOString(),threshold.toISOString()));
-      for (const order of expiring) await queueMail(db, 'expiry:' + order.id, order.email, 'StreamHarbor TV: Your pass expires soon',
-        'Order reference: '+order.reference+'\nYour current pass expires on '+order.expires_at.slice(0,10)
-          +'. You can choose a new pass at '+new URL('/#plans',base).href);
       if (!smtp) return;
+      const now=Date.now();
+      if(now>=nextSchedule) {
+        nextSchedule=now+60_000;
+        try { await schedule(now); }
+        catch(error) { console.error('Email schedule:',error.code || error.name); }
+      }
       const pending = (await db.prepare(`SELECT * FROM mail WHERE status='queued' AND next_attempt <= ? AND NOT EXISTS
         (SELECT 1 FROM orders WHERE orders.mode NOT IN ('stripe','support-invoice') AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)
         ORDER BY id LIMIT 10`).all(Date.now()));
@@ -145,9 +142,11 @@ export function startMailWorker(db, smtp, from, base, budget) {
       console.error('Email worker:', error.message);
     }
   }
-  const timer=setInterval(()=>{
+  function tick() {
     if(!running && !stopping) running=work().finally(()=>{running=null;});
-  },15000);
+  }
+  tick();
+  const timer=setInterval(tick,15000);
   timer.unref();
   return async()=>{stopping=true;clearInterval(timer);await running;};
 }

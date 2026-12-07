@@ -350,6 +350,14 @@
 .admin-action-card strong{font:700 31px var(--heading);color:var(--accent)}
 .admin-action-card span{font-size:12px;font-weight:800}
 .admin-action-card:hover{border-color:var(--accent);background:var(--raised)}
+.account-search-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto;align-items:end;gap:10px}
+.notification-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:9px}
+.notification-choice{align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
+.notification-choice span,.notification-choice small{display:block}
+.notification-choice small{margin-top:5px}
+.admin-email-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto}
+#admin-account-body h3{margin:0 0 9px}
+@media(max-width:700px){.account-search-grid{grid-template-columns:1fr}}
 .admin-nav{position:sticky;top:91px}
 .admin-overview details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .activity-chart{width:100%;max-height:210px}
@@ -399,6 +407,8 @@
 .chat-whatsapp .icon{width:20px;height:20px;flex:none}
 .chat-whatsapp .chat-whatsapp-external{margin-inline-start:auto;width:16px;height:16px}
 .chat-typing{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;padding:4px 14px 9px}
+.chat-receipt{display:block;text-align:end;color:var(--muted);font-weight:800;font-size:.74rem;line-height:1.1;letter-spacing:-.13em;padding-inline-end:.13em;margin-block-start:4px}
+.chat-receipt.read{color:var(--accent-soft)}
 .typing-dots{display:inline-flex;align-items:center;gap:3px}
 .typing-dots i{width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.8}
 @media(prefers-reduced-motion:no-preference){

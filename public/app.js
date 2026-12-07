@@ -1,6 +1,5 @@
 import { api, t, translate, setLanguage, currentLanguage, languagePreference, toMoney, duration, streams, planName, safe, preferredCountry, regionRate, estimate, setTrialHours } from './i18n.js';
 import { cartPass, setCart, updateCart, whatsappHref } from './site-pages.js';
-import { mountWhatsApp } from './whatsapp.js';
 import { mountStoreMenu } from './store-menu.js';
 import { homeScenes as scenes } from './storefront-content.js';
 
@@ -112,7 +111,7 @@ planDialog.addEventListener('click',event=>{
 });
 planDialog.addEventListener('close',()=>planGrid.querySelector('.selected')?.classList.remove('selected'));
 function renderPlans() {
-  if (!plans) { if (planError) $('#plan-grid').innerHTML='<p class="notice">'+safe(t('unavailable'))+'</p>'; return; }
+  if (!plans) { if (planError && !planGrid.querySelector('.plan')) planGrid.innerHTML='<p class="notice">'+safe(t('unavailable'))+'</p>'; return; }
   if (!plans.length) { $('#plan-grid').innerHTML='<p class="notice">'+safe(t('noPlans'))+'</p>'; return; }
   const featured = plans.length>1 ? plans.reduce((best, plan)=>plan.amount/plan.months<best.amount/best.months?plan:best).id : '';
   const baseline=plans.find(plan=>plan.months===1);
@@ -135,7 +134,6 @@ function renderPlans() {
 }
 function applyLanguage() {
   translate();
-  mountWhatsApp(whatsapp);
   mountStoreMenu(user);
   for(const link of document.querySelectorAll('[data-account-link]')){
     link.dataset.t=user?'myAccount':'signIn';
@@ -158,9 +156,10 @@ function renderCountries() {
 }
 async function refreshRate() {
   const version=++rateVersion;
-  localQuote=null;renderPlans();
+  if(localQuote) {localQuote=null;renderPlans();}
+  if(!requestedCountry) return;
   const result=await regionRate(requestedCountry);
-  if(version===rateVersion) {localQuote=result;renderPlans();}
+  if(version===rateVersion && result?.rate && result.currency!=='EUR') {localQuote=result;renderPlans();}
 }
 $('#pricing-country').onchange=event=>{
   requestedCountry=event.target.value;localStorage.setItem('streamharbor-country',requestedCountry);refreshRate();
@@ -171,12 +170,26 @@ $('#year').textContent=new Date().getFullYear();
 let poll, replyTimer, lastMessages=[], messageSignature, reading=false, writing=false, writeVersion=0, lastSeen=0;
 let chatState={}, waExpanded=false, feedbackId=null, automaticReplies=true;
 const dialog=$('#chat-dialog'), messages=$('#messages');
+let unreadPending=false, receiptPending=false, typingAt=0, knownConversation=false;
+const conversationMarker='streamharbor-chat-started';
+try { knownConversation=localStorage.getItem(conversationMarker)==='1'; } catch { /* Storage may be unavailable. */ }
+function rememberConversation(){
+  if(knownConversation) return;
+  knownConversation=true;
+  try { localStorage.setItem(conversationMarker,'1'); } catch { /* In-memory state is sufficient for this visit. */ }
+}
+function sendTyping(active){
+  const now=Date.now();
+  if(active ? !dialog.open || document.hidden || (typingAt && now-typingAt<2800) : !typingAt) return;
+  typingAt=active?now:0;
+  api('/api/chat/typing',{typing:active}).catch(()=>{});
+}
 function chatView(mode) {
   const conversation=mode==='messages';
   $('#chat-topics').hidden=conversation;messages.hidden=!conversation;
   for(const button of document.querySelectorAll('[data-chat-view]')) button.setAttribute('aria-pressed',String(button.dataset.chatView===mode));
   paintChatControls();
-  if(conversation) messages.scrollTop=messages.scrollHeight;
+  if(conversation) {messages.scrollTop=messages.scrollHeight;confirmRead();}
 }
 for(const button of document.querySelectorAll('[data-chat-view]')) button.onclick=()=>chatView(button.dataset.chatView);
 const countBadge=$('#chat-unread'), chatButton=$('#chat-fab'), toast=$('#chat-toast');
@@ -190,7 +203,8 @@ function paintUnread(count) {
   chatButton.setAttribute('aria-label',t('openChat')+(count?' · '+count+' '+t('unreadMessages'):''));
 }
 async function checkUnread() {
-  if(document.hidden || dialog.open) return;
+  if(document.hidden || dialog.open || unreadPending || !(user || knownConversation)) return;
+  unreadPending=true;
   try {
     const {unread:count}=await api('/api/chat/unread');
     if(observedUnread && count>unreadCount && !dialog.open) {
@@ -198,13 +212,23 @@ async function checkUnread() {
     }
     observedUnread=true;paintUnread(count);
   } catch { /* Keep the last confirmed badge state. */ }
+  finally {unreadPending=false;}
 }
-async function confirmRead(records) {
-  const seen=records.findLast(message=>message.sender==='staff' && message.name==='StreamHarbor Support')?.id;
-  if(!seen || seen<=lastSeen || !dialog.open || messages.hidden || document.hidden) return;
+async function confirmRead() {
+  if(receiptPending || !dialog.open || messages.hidden || document.hidden) return;
+  const viewport=messages.getBoundingClientRect();
+  const visible=[...messages.querySelectorAll('[data-chat-read-id]')].findLast(bubble=>{
+    const bounds=bubble.getBoundingClientRect();
+    return Number(bubble.dataset.chatReadId)>lastSeen && bounds.top<viewport.bottom && bounds.bottom>viewport.top;
+  });
+  if(!visible) return;
+  const seen=Number(visible.dataset.chatReadId);
+  receiptPending=true;
   try { const current=await api('/api/chat/read',{seen}); lastSeen=Math.max(lastSeen,seen);paintUnread(current.unread); }
   catch { /* Retry when the conversation refreshes. */ }
+  finally {receiptPending=false;}
 }
+messages.addEventListener('scroll',confirmRead,{passive:true});
 for(const button of document.querySelectorAll('[data-chat-topic]')) button.onclick=async()=>{
   if(writing) return;
   chatView('messages');
@@ -212,26 +236,35 @@ for(const button of document.querySelectorAll('[data-chat-topic]')) button.oncli
   $('#chat-message').focus();
 };
 function renderMessages(records,force=false) {
-  const signature=records.map(record=>record.id).join(',');
+  const signature=records.map(record=>record.id+':'+Number(record.read===true)).join(',');
   lastMessages=records;
   if (!force && messageSignature===signature) return;
+  const scrollTop=messages.scrollTop, atBottom=!messageSignature || messages.scrollHeight-scrollTop-messages.clientHeight<24;
   messageSignature=signature;
-  messages.innerHTML=records.length?records.map(record=>'<div class="bubble '+(record.sender==='visitor'?'visitor':'staff')
-    +'"><small>'+safe(record.name)+'</small>'+safe(record.body)+(/^\/[a-z-]+(?:#[a-z-]+)?$/.test(record.href || '') && record.label
-      ?'<a class="bubble-guide" href="'+safe(record.href)+'">'+safe(record.label)+'</a>':'')+'</div>').join(''):'<div class="bubble">'+safe(t('chatEmpty'))+'</div>';
-  messages.scrollTop=messages.scrollHeight;
+  messages.innerHTML=records.length?records.map(record=>{
+    const own=record.sender==='visitor';
+    const status=t(record.read?'chatMessageRead':'chatMessageSent');
+    const marker=own?'<span class="chat-receipt'+(record.read?' read':'')+'" title="'+safe(status)+'"><span aria-hidden="true">'
+      +(record.read?'✓✓':'✓')+'</span><span class="sr-only">'+safe(status)+'</span></span>':'';
+    const peer=!own && record.name==='StreamHarbor Support'?' data-chat-read-id="'+safe(record.id)+'"':'';
+    return '<div class="bubble '+(own?'visitor':'staff')+'"'+peer+'><small>'+safe(record.name)+'</small>'+safe(record.body)
+      +(/^\/[a-z-]+(?:#[a-z-]+)?$/.test(record.href || '') && record.label?'<a class="bubble-guide" href="'+safe(record.href)+'">'+safe(record.label)+'</a>':'')
+      +marker+'</div>';
+  }).join(''):'<div class="bubble">'+safe(t('chatEmpty'))+'</div>';
+  messages.scrollTop=atBottom?messages.scrollHeight:scrollTop;
 }
 function paintChatControls() {
   const reply=lastMessages.at(-1);
   const feedback=reply?.can_resolve?reply:null;
   const id=feedback?.id ?? null;
   if (feedbackId!==id) {waExpanded=false;feedbackId=id;}
-  const prefix=chatState.nextReplyIn!=null?'assistantTyping':'teamTyping';
-  const typing=chatState.nextReplyIn!=null || chatState.staffTyping;
+  const prefix=chatState.staffTyping?'teamTyping':'assistantTyping';
+  const typing=chatState.staffTyping || (!messages.hidden && chatState.nextReplyIn!=null);
   const indicator=$('#chat-typing-label');
   indicator.dataset.t=prefix;
-  indicator.textContent=t(prefix);
-  $('#chat-typing').hidden=messages.hidden || !typing;
+  const typingLabel=t(prefix);
+  if(indicator.textContent!==typingLabel) indicator.textContent=typingLabel;
+  $('#chat-typing').hidden=!typing;
   const solved=feedback?.resolution==='solved', unresolved=feedback?.resolution==='unresolved';
   $('#chat-resolution').hidden=messages.hidden || !feedback || Boolean(chatState.handoffPending);
   $('#chat-resolution-label').hidden=solved || unresolved;
@@ -250,6 +283,7 @@ function paintChatControls() {
   }
 }
 function paintChat(response) {
+  if(response.messages.length) rememberConversation();
   chatState=response;
   renderMessages(response.messages);
   paintChatControls();
@@ -264,8 +298,8 @@ async function refreshChat() {
   reading=true;
   try {
     const response=await api('/api/chat');
-    if(version!==writeVersion) return;
-    paintChat(response);await confirmRead(lastMessages);
+    if(!dialog.open || version!==writeVersion) return;
+    paintChat(response);await confirmRead();
   }
   catch (error) { if(version===writeVersion) $('#chat-error').textContent=error.message; }
   finally { reading=false; }
@@ -273,7 +307,7 @@ async function refreshChat() {
 async function writeChat(payload) {
   if(writing) return false;
   writing=true;writeVersion++;$('#chat-error').textContent='';
-  try { paintChat(await api('/api/chat',{...payload,language:currentLanguage()}));return true; }
+  try { paintChat(await api('/api/chat',{...payload,language:currentLanguage()}));confirmRead();return true; }
   catch(error) { $('#chat-error').textContent=error.message;return false; }
   finally { writing=false; }
 }
@@ -300,7 +334,7 @@ $('#chat-wa-toggle').onclick=()=>{
 for (const button of document.querySelectorAll('[data-chat-open]')) button.onclick=()=>{
   if (dialog.open) return;
   hideToast();chatView(unreadCount || lastMessages.length?'messages':'topics');
-  dialog.showModal();renderMessages(lastMessages,true);refreshChat();poll=setInterval(refreshChat,3000);
+  dialog.showModal();renderMessages(lastMessages,true);refreshChat();poll=setInterval(refreshChat,2500);
 };
 $('#chat-close').onclick=()=>dialog.close();
 dialog.addEventListener('click',event=>{
@@ -308,13 +342,15 @@ dialog.addEventListener('click',event=>{
   const bounds=dialog.getBoundingClientRect();
   if(event.clientX<bounds.left || event.clientX>bounds.right || event.clientY<bounds.top || event.clientY>bounds.bottom) dialog.close();
 });
-dialog.addEventListener('close',()=>{clearInterval(poll);clearTimeout(replyTimer);checkUnread();});
+dialog.addEventListener('close',()=>{clearInterval(poll);clearTimeout(replyTimer);sendTyping(false);checkUnread();});
+$('#chat-message').addEventListener('input',event=>sendTyping(Boolean(event.target.value.trim())));
+$('#chat-message').addEventListener('blur',()=>sendTyping(false));
 $('#chat-form').addEventListener('submit',async event=>{
   event.preventDefault();
   const input=$('#chat-message'), button=event.currentTarget.querySelector('button');
   button.disabled=true;
   chatView('messages');
-  try { if(await writeChat({message:input.value})) input.value='';input.focus(); }
+  try { if(await writeChat({message:input.value})) {input.value='';sendTyping(false);} input.focus(); }
   finally { button.disabled=false; }
 });
 const chatQuery=new URLSearchParams(location.search);
@@ -332,14 +368,19 @@ if(chatQuery.has('chat')){
 }
 applyLanguage();
 updateCart();
-setInterval(checkUnread,5000);
-document.addEventListener('visibilitychange',checkUnread);
+setInterval(checkUnread,12000);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) sendTyping(false);
+  else if(dialog.open) refreshChat();
+  else checkUnread();
+});
 checkUnread();
 $('#language').addEventListener('change',()=>paintUnread(unreadCount));
 try {
   const boot=await api('/api/bootstrap');({plans,user,channelCount,regions,whatsapp}=boot);
+  if(boot.guestChat) rememberConversation();
   automaticReplies=boot.autoAnswers!==false;
   setTrialHours(boot.trialHours);
-  requestedCountry=preferredCountry(regions);applyLanguage();paintUnread(unreadCount);await refreshRate();
+  requestedCountry=preferredCountry(regions);applyLanguage();paintUnread(unreadCount);refreshRate();checkUnread();
 }
 catch { planError=true;renderPlans(); }
