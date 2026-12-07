@@ -24,9 +24,9 @@ Use the same Turso database if you want to retain its orders, accounts and setti
 ## Optional integrations
 
 - **Google:** Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Register `https://streamharbortv.com/api/oauth/google/callback` under **Authorized redirect URIs** in Google Auth Platform.
-- **Brevo:** Keep `BREVO_API_KEY` and the verified sender as `MAIL_FROM`. Branded OTPs, welcome messages and order notices use the same HTTPS integration and the shared daily budget. No Brevo template IDs are required.
+- **Hostinger Email:** Use `SMTP_URL` and `MAIL_FROM` for authenticated SMTP. For the free Hostinger mailbox, use `SMTP_DAILY_LIMIT=90` to leave room under the mailbox limit of 100 messages per rolling 24 hours. OTPs and queued service emails share the application budget.
 - **Legacy Stripe:** New online checkout is disabled. If you have past Stripe orders, retain the existing credentials and webhook to finish in-flight payments or handle old refunds. New orders use offline invoice requests.
 
-In **Admin → Settings**, set the public WhatsApp number and trial duration (72 hours by default). **Admin → Integrations** checks the database and email provider from the deployed server without delivering mail. If Brevo returns 403, follow the [email troubleshooting steps](INTEGRATIONS.md#if-a-production-email-returns-403) before making DNS or permission changes.
+In **Admin → Settings**, set the public WhatsApp number and trial duration (72 hours by default). **Admin → Integrations** checks the database and SMTP authentication from the deployed server without delivering mail. Follow the [Hostinger Email checklist](INTEGRATIONS.md#hostinger-email-smtp) for domain and delivery checks.
 
 If using a temporary or `www` address instead, use that exact HTTPS origin consistently in `APP_URL`, Google and Stripe.

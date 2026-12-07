@@ -67,8 +67,8 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
     await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50});
   });
   server=await createApp({env:{APP_URL:origin,OWNER_EMAIL:ownerEmail,OWNER_PASSWORD:password},path,workers:false,
-    mailClient:{sendMail:async mail=>delivery.push(mail),checkDelivery:async()=>{
-      if(providerBlocked) throw Object.assign(new Error('Provider detail must stay private.'),{code:'BREVO_HTTP_403_IP_NOT_AUTHORIZED'});
+    mailClient:{sendMail:async mail=>delivery.push(mail),verify:async()=>{
+      if(providerBlocked) throw Object.assign(new Error('Provider detail must stay private.'),{code:'EAUTH'});
     }}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -110,7 +110,7 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   providerBlocked=true;
   const blocked=(await owner('/api/admin/integrations')).body.checks.find(check=>check.label==='Transactional email');
   assert.equal(blocked.state,'unavailable');
-  assert.match(blocked.detail,/BREVO_HTTP_403_IP_NOT_AUTHORIZED/);
+  assert.match(blocked.detail,/SMTP authentication failed/);
   assert.ok(!blocked.detail.includes('must stay private'));
   assert.equal(delivery.length,sentCount);
   const firstSend=(await guest('/api/chat',{message:'Does this work on TV?'})).body;

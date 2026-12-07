@@ -40,88 +40,41 @@ export async function passwordMatches(password, encoded) {
   const actual = await derive(password, salt || 'invalid-user-password', 64);
   return timingSafeEqual(expected, actual) && Boolean(encoded);
 }
-const brevoCodes=new Set(['unauthorized','permission_denied','invalid_parameter','not_enough_credits','account_under_validation',
-  'missing_parameter','forbidden','ip_not_authorized','sender_not_authorized','transactional_disabled']);
-async function brevoFailure(result) {
-  let code='BREVO_HTTP_'+result.status;
-  try {
-    const payload=await result.json();
-    const message=typeof payload?.message==='string'?payload.message.slice(0,500):'';
-    const providerCode=typeof payload?.code==='string'?payload.code:'';
-    if (/\b(?:ip address(?:es)?|trusted ips?|authori[sz]ed ips?|ip allowlist|unrecogni[sz]ed ip)\b/i.test(message)) code+='_IP_NOT_AUTHORIZED';
-    else if (/(?:sender.{0,60}(?:verif|invalid|not valid|authorized|not allowed)|(?:invalid|unverified|unauthorized).{0,25}sender)/i.test(message)) code+='_SENDER_NOT_AUTHORIZED';
-    else if (/(?:transactional|smtp).{0,45}(?:disabled|deactivat|not activat|suspend)/i.test(message)) code+='_TRANSACTIONAL_DISABLED';
-    else if (brevoCodes.has(providerCode)) code+='_'+providerCode.toUpperCase();
-  } catch { /* Preserve the HTTP status when no structured error is available. */ }
-  return Object.assign(new Error('Brevo API request failed.'),{code});
-}
-export function brevoMailer(apiKey, sender, send=fetch) {
-  const value=sender.trim();
-  const address=value.match(/^(.*?)<([^<>]+)>$/);
-  const from={name:address?.[1].trim() || 'StreamHarbor TV',email:address?.[2].trim() || value};
-  if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from.email)) throw new Error('MAIL_FROM must contain a valid Brevo-verified email address.');
-  async function request(path,body) {
-    let result;
-    try {
-      result=await send('https://api.brevo.com/v3/'+path,{method:body?'POST':'GET',redirect:'error',
-        headers:{'api-key':apiKey.trim(),accept:'application/json',...(body?{'content-type':'application/json'}:{})},
-        body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(10000)});
-    } catch(error) {
-      const code=error.name==='TimeoutError'?'BREVO_TIMEOUT':'BREVO_CONNECTION_FAILED';
-      throw Object.assign(new Error('Could not connect to the Brevo API.'),{code});
-    }
-    if(!result.ok) throw await brevoFailure(result);
-  }
-  function transactional({to,subject,text,html},sandbox=false) {
-    return request('smtp/email',{sender:from,to:[{email:to}],subject,textContent:text,
-      ...(html?{htmlContent:html}:{}),...(sandbox?{headers:{'X-Sib-Sandbox':'drop'}}:{})});
-  }
-  return {
-    verify:()=>request('account'),
-    checkDelivery:()=>transactional({to:from.email,subject:'StreamHarbor TV email configuration check',
-      text:'Sandbox check only. This message is not delivered.'},true),
-    sendMail:mail=>transactional(mail),
-  };
-}
-
 export function mailCheckFailure(error) {
   const code=error?.code;
-  if(typeof code!=='string' || !/^BREVO_(?:HTTP_\d{3}(?:_[A-Z_]+)?|TIMEOUT|CONNECTION_FAILED)$/.test(code)) {
-    if(code==='EAUTH') return 'SMTP authentication failed. Verify the SMTP login and SMTP key in Hostinger.';
-    if(['ETIMEDOUT','ECONNECTION','ECONNREFUSED'].includes(code)) return 'The SMTP server could not be reached. Confirm that your hosting plan allows its outbound SMTP port.';
-    return 'The email provider check failed. Review the server logs and verify the provider configuration.';
+  if(code==='EAUTH') return 'SMTP authentication failed. Check the full mailbox address and mailbox password in SMTP_URL.';
+  if(['ETIMEDOUT','ECONNECTION','ECONNREFUSED','EDNS','ENOTFOUND'].includes(code)) {
+    return 'The SMTP server could not be reached. Confirm the server name and whether your hosting plan allows the outbound SMTP port.';
   }
-  let action='Check the Brevo transactional email status, the verified sender, and any recent blocked API IPs.';
-  if(code.endsWith('_IP_NOT_AUTHORIZED')) action='In Brevo → Security → Authorized IPs, check Unauthorized IP addresses for the Hostinger outbound IP. Keep IP protection enabled.';
-  else if(code.endsWith('_SENDER_NOT_AUTHORIZED')) action='Verify the sender in Brevo → Senders, Domains & Dedicated IPs and match that address in MAIL_FROM.';
-  else if(code.endsWith('_TRANSACTIONAL_DISABLED') || code.endsWith('_ACCOUNT_UNDER_VALIDATION')) action='Check the transactional email account status in Brevo and complete any required account review.';
-  else if(code.endsWith('_NOT_ENOUGH_CREDITS')) action='Check the Brevo email credits and sending limit.';
-  else if(code.startsWith('BREVO_HTTP_401')) action='Check that Hostinger has a valid Brevo API key in BREVO_API_KEY, not an SMTP key.';
-  else if(code.endsWith('_TIMEOUT') || code.endsWith('_CONNECTION_FAILED')) action='Check whether the hosting server can reach api.brevo.com over HTTPS.';
-  return action+' Provider code: '+code+'.';
+  if(['ETLS','EPROTO','ESOCKET'].includes(code)) return 'SMTP could not establish a secure connection. Check that the SMTP port and encryption mode match.';
+  return 'The SMTP connection check failed. Review the mail settings and hosting logs.';
+}
+
+function smtpTransport(connection) {
+  const invalid=()=>new Error('SMTP_URL must use smtp:// or smtps:// with a server and URL-encoded mailbox credentials.');
+  let url, user, pass;
+  try {
+    url=new URL(connection);
+    user=decodeURIComponent(url.username);
+    pass=decodeURIComponent(url.password);
+  } catch { throw invalid(); }
+  if(!['smtp:','smtps:'].includes(url.protocol) || !url.hostname || !user || !pass ||
+    !['','/'].includes(url.pathname) || url.search || url.hash || url.port==='0') throw invalid();
+  const secure=url.protocol==='smtps:';
+  return nodemailer.createTransport({
+    host:url.hostname,port:Number(url.port || (secure?465:587)),secure,requireTLS:!secure,
+    auth:{user,pass},disableFileAccess:true,disableUrlAccess:true,
+    connectionTimeout:8000,greetingTimeout:8000,socketTimeout:10000,
+  });
 }
 
 export function integrations(env, base) {
   if (Boolean(env.STRIPE_SECRET_KEY) !== Boolean(env.STRIPE_WEBHOOK_SECRET)) {
     throw new Error('Configure both Stripe secrets, or neither.');
   }
-  if (env.SMTP_URL && env.BREVO_API_KEY) throw new Error('Choose either BREVO_API_KEY or SMTP_URL, not both.');
-  if ((env.SMTP_URL || env.BREVO_API_KEY) && !env.MAIL_FROM) throw new Error('MAIL_FROM is required for email delivery.');
+  if (env.SMTP_URL && !env.MAIL_FROM?.trim()) throw new Error('MAIL_FROM is required for email delivery.');
   const stripe = env.STRIPE_SECRET_KEY ? new Stripe(env.STRIPE_SECRET_KEY, { maxNetworkRetries: 1 }) : null;
-  let smtp=env.BREVO_API_KEY ? brevoMailer(env.BREVO_API_KEY,env.MAIL_FROM) : null;
-  if(env.SMTP_URL) {
-    const url=new URL(env.SMTP_URL);
-    if(!['smtp:','smtps:'].includes(url.protocol) || !url.hostname || !url.username || !url.password) {
-      throw new Error('SMTP_URL must include an SMTP server and credentials.');
-    }
-    const secure=url.protocol==='smtps:';
-    smtp=nodemailer.createTransport({
-      host:url.hostname,port:Number(url.port || (secure?465:587)),secure,requireTLS:!secure,
-      auth:{user:decodeURIComponent(url.username),pass:decodeURIComponent(url.password)},
-      disableFileAccess:true,disableUrlAccess:true,
-      connectionTimeout:8000,greetingTimeout:8000,socketTimeout:10000,
-    });
-  }
+  const smtp=env.SMTP_URL ? smtpTransport(env.SMTP_URL) : null;
   const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? {
     id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET,
     redirect: new URL('/api/oauth/google/callback', base).href,

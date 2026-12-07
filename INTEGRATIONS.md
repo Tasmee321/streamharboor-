@@ -1,4 +1,4 @@
-# Google Sign-In and Brevo Email
+# Google Sign-In and Hostinger Email
 
 Use a local, ignored `.env` file copied from `.env.example`. Do not put secrets in GitHub, a browser, or a chat message.
 
@@ -20,34 +20,21 @@ For re-verification, deploy the public homepage and detailed privacy policy befo
 ### Google Search Console
 
 1. [Add a property](https://search.google.com/search-console/welcome) and choose **Domain**. Enter `streamharbortv.com` without `https://` or a path.
-2. Copy the TXT value Google supplies. In Hostinger DNS add a new **TXT** record with name `@` and the exact value. Leave existing Brevo and mail records alone. Return to Search Console and verify ownership.
+2. Copy the TXT value Google supplies. In Hostinger DNS add a new **TXT** record with name `@` and the exact value. Leave existing mail records alone. Return to Search Console and verify ownership.
 3. In **Sitemaps**, submit `https://streamharbortv.com/sitemap.xml`. Use **URL Inspection → Request indexing** on the homepage and other key public pages, such as `/plans` and `/devices`. Indexing, ranking, and favicon display are controlled by Google.
 
-## Brevo Free — up to 300 emails/day
+## Hostinger Email SMTP
 
-**Hostinger:** Verify your sender in Brevo, create an API key under **SMTP & API → API Keys**, then add `BREVO_API_KEY` and `MAIL_FROM` to Hostinger's **Environment variables**. Leave `SMTP_URL` unset when using the HTTPS API. Follow the [Hostinger checklist](HOSTINGER.md).
-
-**Local or SMTP-enabled hosting:** You can also use the HTTPS API with the same two variables, or configure SMTP as below.
-
-1. Create a [Brevo Free account](https://www.brevo.com/pricing/). Verify a sender address or authenticate your sending domain in **Settings → Senders, Domains & Dedicated IPs**. Use that verified address for `MAIL_FROM`.
-2. In **Settings → SMTP & API**, generate an **SMTP key**. Use the SMTP login shown there, not your Brevo dashboard password and not a Brevo API key.
-3. In the local `.env`, set the following values. Percent-encode the SMTP login and key individually if they contain URL-reserved characters.
+1. In hPanel, create the mailbox `support@streamharbortv.com` under **Emails**. Use **Connect Domain** to check Hostinger’s MX, SPF and DKIM records. Keep only one SPF record at the root and one DMARC record at `_dmarc`. Leave the website and Search Console verification records unchanged.
+2. In the Node.js app’s **Environment variables**, set these entries. Replace `ENCODED_MAILBOX_PASSWORD` with the URL-encoded mailbox password; store it only in hPanel or an ignored local `.env`. Use the mailbox password, not the Hostinger account password.
 
    ```dotenv
-   SMTP_URL=smtp://<encoded-smtp-login>:<encoded-smtp-key>@smtp-relay.brevo.com:587
-   MAIL_FROM=StreamHarbor TV <your-verified-sender@example.com>
-   SMTP_DAILY_LIMIT=300
+   SMTP_URL=smtps://support%40streamharbortv.com:ENCODED_MAILBOX_PASSWORD@smtp.hostinger.com:465
+   MAIL_FROM=StreamHarbor TV <support@streamharbortv.com>
+   SMTP_DAILY_LIMIT=90
    ```
 
-4. Run `npm.cmd run verify:mail` for a no-delivery check. With the Brevo API this makes a [sandbox request](https://developers.brevo.com/docs/using-sandbox-mode) through the transactional sending endpoint using `MAIL_FROM`. With SMTP it verifies the connection and authentication only. Restart the server, then request one email code using a mailbox you control and confirm it arrives.
-5. Check **Admin → Email** for queued emails and usage. OTP and queued transactional messages share a persistent application cap of 300 SMTP attempts per rolling 24 hours. Brevo separately enforces its own account quota, which may include mail sent by other apps. If the application cap is reached, queued mail waits until budget frees up.
-
-### If a production email returns 403
-
-1. In [Admin → Integrations](https://streamharbortv.com/tv/admin), click **Check connections**. The Brevo card tests the transactional endpoint **from Hostinger** without sending to any mailbox. A successful sandbox check is not proof of inbox delivery.
-2. For `IP_NOT_AUTHORIZED`, open **Brevo → Security → Authorized IPs → Unauthorized IP addresses** and match the latest attempt to Hostinger’s outbound IP. Allow only the address Hostinger confirms for the app. Keep IP protection on; the domain’s DNS address is not necessarily the outgoing address.
-3. For `SENDER_NOT_AUTHORIZED`, verify the address under **Brevo → Senders, Domains & Dedicated IPs** and use that address in `MAIL_FROM`. For a 401, check that `BREVO_API_KEY` in hPanel contains a Brevo API key, not an SMTP key. Leave `SMTP_URL` unset with the API.
-4. For a generic 403 with no matching blocked IP, check whether Brevo transactional sending is active and ask Brevo support for the refusal reason using the attempt timestamp. Do not reset DNS or grant broad permissions to troubleshoot a 403.
-5. After correcting the provider settings, recheck from production and request a **new** OTP to a mailbox you control. Failed or expired OTPs are never replayed. An outbound sending domain does not need a receiving mailbox, but receiving email at an address on the domain requires working mailbox and MX records.
-
-For production hosting, enter the same values as environment secrets on the hosting provider. Do not upload `.env`.
+   Port 465 uses implicit TLS (`smtps://`). If Hostinger directs you to port 587, use `smtp://` with port 587; the app requires STARTTLS for that scheme. During a migration, remove the old provider credential in the same save that sets the SMTP values.
+3. Restart or redeploy from hPanel. In [Admin → Integrations](https://streamharbortv.com/tv/admin), click **Check connections**. This checks SMTP authentication from the deployed app without sending mail. The local equivalent is `npm.cmd run verify:mail`.
+4. Request a fresh signup OTP to an inbox you control and confirm delivery. Then test password recovery on a test account. Old failed or expired OTPs are not retried. Decommission the old provider only after the new delivery works.
+5. Keep the application budget at 90 attempts per rolling 24 hours for the free 100-message-per-mailbox plan to leave room for other use. **Admin → Email** displays queue status and usage. If the budget is exhausted, queued messages wait for it to free up.

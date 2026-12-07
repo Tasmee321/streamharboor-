@@ -118,7 +118,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const { stripe: configuredStripe, smtp: configuredMail, google } = integrations(env, base);
   const smtp=mailClient ?? configuredMail;
   const stripe = stripeClient ?? configuredStripe;
-  const dailyLimit=Number(env.SMTP_DAILY_LIMIT || 300);
+  const dailyLimit=Number(env.SMTP_DAILY_LIMIT || 90);
   if(!Number.isInteger(dailyLimit) || dailyLimit<1 || dailyLimit>300) throw new Error('SMTP_DAILY_LIMIT must be an integer from 1 to 300.');
   const defaultNumber=normalizePhone(env.WHATSAPP_NUMBER ?? '447352922395');
   if(defaultNumber && !phonePattern.test(defaultNumber)) throw new Error('WHATSAPP_NUMBER must be an international number.');
@@ -635,23 +635,20 @@ export async function createApp({ env = process.env, path, workers = true, strip
       if (get && route === '/api/admin/integrations') {
         requireOwner(user);
         limit(req,'integration-check',12);
-        const checkMail=smtp?.checkDelivery?()=>smtp.checkDelivery():smtp?.verify?()=>smtp.verify():null;
+        const checkMail=typeof smtp?.verify==='function'?()=>smtp.verify():null;
         const [database,mail,settings]=await Promise.allSettled([
           db.prepare('SELECT 1 AS ready').get(),checkMail?Promise.resolve().then(checkMail):undefined,storeSettings(),
         ]);
         const whatsapp=settings.status==='fulfilled' && settings.value.whatsappEnabled && settings.value.whatsappNumber;
         const mailState=!smtp?'unconfigured':!checkMail?'configured':mail.status==='fulfilled'?'connected':'unavailable';
         const mailDetail=mail.status==='rejected'?mailCheckFailure(mail.reason)
-          :smtp?.checkDelivery?'Brevo accepted a sandbox request using the configured sender. No email was sent.'
-          :smtp?.verify?'SMTP authentication check passed. No email was sent.'
-          :smtp?'The provider is configured but has no connection check.':'Set BREVO_API_KEY or SMTP_URL, and MAIL_FROM.';
+          :checkMail?'SMTP authentication check passed. No email was sent.'
+          :smtp?'SMTP is configured but has no connection check.':'Set SMTP_URL and MAIL_FROM.';
         return json(res,{checks:[
           {label:cloud?'Turso database':'SQLite database',state:database.status==='fulfilled' && database.value.ready===1?'connected':'unavailable',
             detail:cloud?'Database read check on the configured Turso connection.':'Database read check on the local store.',
             ...(cloud?{url:'https://turso.tech/app'}:{})},
-          {label:env.BREVO_API_KEY?'Brevo email':'Transactional email',state:mailState,
-            detail:mailDetail,
-            ...(env.BREVO_API_KEY?{url:'https://app.brevo.com/'}:{})},
+          {label:'Transactional email',state:mailState,detail:mailDetail},
           {label:'Google sign-in',state:google?'configured':'unconfigured',
             detail:google?'Callback: '+google.redirect:'No Google OAuth client configured.',url:'https://console.cloud.google.com/'},
           {label:'Stripe payments',state:stripe?'configured':'unconfigured',
