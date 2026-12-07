@@ -511,11 +511,15 @@ function couponEditor(coupon) {
     +(coupon?'<p class="muted">Paid uses: '+safe(coupon.redeemed)+'</p>':'')
     +result+'<button class="button button-outline" type="submit">'+(coupon?'Save coupon':'Create coupon')+'</button></form>';
 }
+function adminThreadItems(threads) {
+  return threads.length?threads.map(thread=>'<button class="thread-item" type="button" data-thread="'+safe(thread.id)+'" aria-pressed="'
+    +(activeThread===thread.id)+'"><strong>'+safe(thread.name)+'</strong><small>'+safe(thread.email || 'Store visitor')+'</small>'
+    +(thread.handoff?'<small class="handoff-marker">Agent requested</small>':'')+'<small>'+safe(thread.body)+'</small></button>').join('')
+    :note('No support messages yet.');
+}
 function adminInbox() {
-  return '<div class="portal-grid inbox-grid"><aside class="panel stack"><h2>Conversations</h2>'
-    +(admin.threads.length?admin.threads.map(thread=>'<button class="thread-item" type="button" data-thread="'+safe(thread.id)+'" aria-pressed="'
-      +(activeThread===thread.id)+'"><strong>'+safe(thread.name)+'</strong><small>'+safe(thread.email || 'Store visitor')+'</small><small>'
-      +safe(thread.body)+'</small></button>').join(''):note('No support messages yet.'))
+  return '<div class="portal-grid inbox-grid"><aside class="panel stack"><h2>Conversations</h2><div class="stack" id="staff-thread-list">'
+    +adminThreadItems(admin.threads)+'</div>'
     +'</aside><section class="panel"><h2>Support chat</h2><div class="chat-messages" id="staff-messages" role="log" aria-live="polite">'
     +note('Select a conversation.')+'</div><form hidden class="chat-compose" id="staff-chat"><label class="sr-only" for="reply">Reply</label>'
     +'<input id="reply" name="message" maxlength="1000" required placeholder="Write a reply…"><button class="button button-small" type="submit">Send</button>'
@@ -674,12 +678,27 @@ async function staff() {
     catch(error) { $('#user-error').textContent=error.message;button.disabled=false; }
   };
   if(activeTab==='Support'){
-    let lastTyping=0;
-    for(const button of document.querySelectorAll('[data-thread]')) button.onclick=()=>{
+    let lastTyping=0, queuePoll=0, loadingQueue=false;
+    const inbox=$('#staff-thread-list');
+    inbox.onclick=event=>{
+      const button=event.target.closest('[data-thread]');
+      if(!button) return;
       activeThread=button.dataset.thread;messagesKey=undefined;
-      for(const peer of document.querySelectorAll('[data-thread]')) peer.setAttribute('aria-pressed',String(peer===button));
+      for(const peer of inbox.querySelectorAll('[data-thread]')) peer.setAttribute('aria-pressed',String(peer===button));
       syncThread();
     };
+    async function syncQueue(){
+      if(loadingQueue || !inbox.isConnected || document.hidden) return;
+      loadingQueue=true;
+      try {
+        const {threads}=await api('/api/admin/chat/queue');
+        if(!inbox.isConnected || JSON.stringify(threads)===JSON.stringify(admin.threads)) return;
+        const focused=inbox.contains(document.activeElement)?document.activeElement.dataset.thread:null;
+        admin.threads=threads;inbox.innerHTML=adminThreadItems(threads);
+        if(focused) inbox.querySelector('[data-thread="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
+      } catch { /* Keep the last available inbox; retry on the next poll. */ }
+      finally { loadingQueue=false; }
+    }
     onSubmit('#staff-chat',async(values,form)=>{
       await api('/api/admin/chat?thread='+encodeURIComponent(activeThread),{message:values.get('message')});form.reset();await syncThread();
     });
@@ -688,7 +707,7 @@ async function staff() {
       lastTyping=Date.now();api('/api/admin/chat?thread='+encodeURIComponent(activeThread),{typing:true}).catch(()=>{});
     };
     await syncThread();
-    threadTimer=setInterval(syncThread,3000);
+    threadTimer=setInterval(()=>{syncThread();if(++queuePoll%2===0) syncQueue();},3000);
   }
   if(activeTab==='Reviews'){
     const panel=$('#review-queue'), refresh=$('#review-queue-refresh'), feedback=$('#review-queue-status');

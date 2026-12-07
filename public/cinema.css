@@ -395,7 +395,24 @@
 .chat-whatsapp:hover{background:#204032;border-color:#81cba4}
 .chat-whatsapp .icon{width:20px;height:20px;flex:none}
 .chat-whatsapp .chat-whatsapp-external{margin-inline-start:auto;width:16px;height:16px}
-.chat-typing{color:var(--muted);font-size:12px;padding:0 12px 6px}
+.chat-typing{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;padding:4px 14px 9px}
+.typing-dots{display:inline-flex;align-items:center;gap:3px}
+.typing-dots i{width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.8}
+@media(prefers-reduced-motion:no-preference){
+  .typing-dots i{animation:typing-dot .85s infinite alternate}
+  .typing-dots i:nth-child(2){animation-delay:.14s}
+  .typing-dots i:nth-child(3){animation-delay:.28s}
+}
+@keyframes typing-dot{from{opacity:.35;transform:translateY(0)}to{opacity:1;transform:translateY(-2px)}}
+.chat-resolution{padding:10px 12px 12px;border-top:1px solid var(--line);background:var(--field);font-size:.85rem;display:grid;gap:8px}
+#chat-resolution-label{font-weight:800}
+.chat-followup-actions{display:flex;gap:7px;flex-wrap:wrap}
+.chat-resolution .chat-followup-actions button{min-height:44px}
+.chat-followup-actions .icon,.chat-wa-panel .icon{width:16px;height:16px;flex:none}
+#chat-escalation{display:grid;gap:7px}
+.chat-wa-panel{display:grid;gap:5px;padding:9px;border:1px solid #44745f;border-radius:8px;background:#172d27;color:#c5f7d7}
+.chat-wa-panel a{display:inline-flex;align-items:center;gap:7px;min-height:44px;text-decoration:underline;text-underline-offset:3px;font-weight:800}
+.thread-item .handoff-marker{color:var(--accent-soft);font-weight:850}
 .invoice-callout{border-top:1px solid var(--line);padding-top:12px}
 .invoice-callout h3{font-size:21px;margin-bottom:5px}
 .cinema .whatsapp-button{background:#86d9ab;color:#0b2818;box-shadow:none}

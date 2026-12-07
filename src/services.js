@@ -40,6 +40,20 @@ export async function passwordMatches(password, encoded) {
   const actual = await derive(password, salt || 'invalid-user-password', 64);
   return timingSafeEqual(expected, actual) && Boolean(encoded);
 }
+const brevoCodes=new Set(['unauthorized','permission_denied','invalid_parameter','not_enough_credits','account_under_validation','missing_parameter','forbidden']);
+async function brevoFailure(result) {
+  let code='BREVO_HTTP_'+result.status;
+  try {
+    const payload=await result.json();
+    const message=typeof payload?.message==='string'?payload.message.slice(0,500):'';
+    const providerCode=typeof payload?.code==='string'?payload.code:'';
+    if (/\b(?:ip address|trusted ips?|authorized ips?|ip allowlist)\b/i.test(message)) code+='_IP_NOT_AUTHORIZED';
+    else if (/(?:sender.{0,45}(?:verify|verif|invalid|authorized|not allowed)|(?:invalid|unauthorized).{0,25}sender)/i.test(message)) code+='_SENDER_NOT_AUTHORIZED';
+    else if (/(?:transactional|smtp).{0,45}(?:disabled|deactivat|not activat|suspend)/i.test(message)) code+='_TRANSACTIONAL_DISABLED';
+    else if (brevoCodes.has(providerCode)) code+='_'+providerCode.toUpperCase();
+  } catch { /* Preserve the HTTP status when no structured error is available. */ }
+  return Object.assign(new Error('Brevo API request failed.'),{code});
+}
 export function brevoMailer(apiKey, sender, send=fetch) {
   const value=sender.trim();
   const address=value.match(/^(.*?)<([^<>]+)>$/);
@@ -49,7 +63,7 @@ export function brevoMailer(apiKey, sender, send=fetch) {
     const result=await send('https://api.brevo.com/v3/'+path,{method:body?'POST':'GET',
       headers:{'api-key':apiKey,accept:'application/json',...(body?{'content-type':'application/json'}:{})},
       body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(10000)});
-    if(!result.ok) throw Object.assign(new Error('Brevo API request failed.'),{code:'BREVO_HTTP_'+result.status});
+    if(!result.ok) throw await brevoFailure(result);
   }
   return {
     verify:()=>request('account'),

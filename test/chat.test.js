@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { createApp } from '../src/server.js';
+
+test('assistant waits two seconds, records feedback, and queues one human handoff',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const origin='http://127.0.0.1:3000', email='chat-owner@example.test', password=randomUUID();
+  const server=await createApp({env:{APP_URL:origin,OWNER_EMAIL:email,OWNER_PASSWORD:password},path:':memory:',workers:false});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  function browser() {
+    let cookie='';
+    return async (path,body)=>{
+      const headers={cookie};
+      if (body) Object.assign(headers,{origin,'content-type':'application/json'});
+      const res=await fetch(base+path,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
+      cookie=res.headers.getSetCookie()[0]?.split(';')[0] || cookie;
+      return {status:res.status,...await res.json()};
+    };
+  }
+  const guest=browser(), owner=browser(), stranger=browser(), chat='/api/chat';
+  assert.equal((await owner('/api/login',{email,password})).status,200);
+  const greeting=await guest(chat,{message:'Hi!'});
+  assert.equal(greeting.messages.length,1);
+  assert.equal(greeting.nextReplyIn,2000);
+  t.mock.timers.tick(1999);
+  assert.equal((await guest(chat)).messages.length,1);
+  t.mock.timers.tick(1);
+  const greeted=(await guest(chat)).messages.at(-1);
+  assert.equal(greeted.topic,'greeting');
+  assert.equal(greeted.can_resolve,0);
+  assert.match(greeted.body,/What can I help/);
+  assert.equal((await guest(chat,{action:'feedback',replyId:greeted.id,solved:true})).status,404);
+  const question=await guest(chat,{message:'How do I set up Fire TV?'});
+  assert.equal(question.nextReplyIn,2000);
+  t.mock.timers.tick(2000);
+  const guide=(await guest(chat)).messages.at(-1);
+  assert.equal(guide.href,'/help#fire');
+  assert.equal(guide.can_resolve,1);
+  assert.equal((await stranger(chat,{action:'feedback',replyId:guide.id,solved:false})).status,404);
+  assert.equal((await guest(chat,{action:'feedback',replyId:guide.id,solved:false})).messages.at(-1).resolution,'unresolved');
+  assert.equal((await guest(chat)).messages.at(-1).resolution,'unresolved');
+  const handoff=await guest(chat,{action:'agent'});
+  assert.equal(handoff.handoffPending,true);
+  assert.equal(handoff.nextReplyIn,2000);
+  assert.equal(handoff.messages.filter(message=>message.topic==='handoff').length,0);
+  assert.equal((await guest(chat,{action:'agent'})).messages.length,handoff.messages.length);
+  const thread=(await owner('/api/admin/chat/queue')).threads[0];
+  assert.equal(thread.handoff,1);
+  t.mock.timers.tick(2000);
+  const acknowledged=(await guest(chat)).messages.at(-1);
+  assert.equal(acknowledged.topic,'handoff');
+  assert.match(acknowledged.body,/Thanks for reaching out/);
+  assert.doesNotMatch(acknowledged.body,/someone/i);
+  assert.equal((await guest(chat,{message:'I have a Fire TV.'})).nextReplyIn,null);
+  assert.equal((await owner('/api/admin/chat?thread='+thread.id,{message:'How can I help?'})).status,200);
+  assert.equal((await guest(chat)).handoffPending,false);
+  await guest(chat,{message:'Does this work on Android?'});
+  t.mock.timers.tick(2000);
+  const android=(await guest(chat)).messages.at(-1);
+  assert.equal(android.topic,'android');
+  assert.equal((await guest(chat,{action:'feedback',replyId:android.id,solved:true})).messages.at(-1).resolution,'solved');
+  assert.equal((await owner('/api/admin')).overview.openChats,0);
+});

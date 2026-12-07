@@ -43,7 +43,7 @@ export function renderPublicHtml(html,route,base,pages,{plans=[],settings={},rev
     if (settings.supportEmail) contact.email=settings.supportEmail;
     if (settings.whatsappEnabled && settings.whatsappNumber) contact.telephone='+'+settings.whatsappNumber;
     const graph=[
-      { '@type':'Organization','@id':organization,name:brand,url,description:summary,logo:absolute('/mark.svg',base),contactPoint:contact },
+      { '@type':'Organization','@id':organization,name:brand,url,description:summary,logo:absolute('/favicon.png',base),contactPoint:contact },
       { '@type':'WebSite','@id':url+'#website',name:brand,url,description:summary,publisher:{'@id':organization} },
     ];
     if (plans.length) graph.push({ '@type':'Service',name:'StreamHarbor TV IPTV passes',provider:{'@id':organization},

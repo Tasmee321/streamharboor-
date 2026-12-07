@@ -150,6 +150,7 @@ function applyLanguage() {
     const href=whatsappHref(whatsapp,t('waGreeting'));
     link.hidden=!href;if(href) link.href=href;else link.removeAttribute('href');
   }
+  $('#chat-wa-toggle').hidden=!whatsappHref(whatsapp,t('waGreeting'));
   if(channelCount>0) $('#region-summary span').textContent=new Intl.NumberFormat(currentLanguage()).format(channelCount)+'+ '+t('channels');
   renderCountries();
   renderPlans();
@@ -171,20 +172,17 @@ $('#pricing-country').onchange=event=>{
 $('#language').value=languagePreference();
 $('#language').addEventListener('change',event=>{setLanguage(event.target.value);applyLanguage();});
 $('#year').textContent=new Date().getFullYear();
-let poll, lastMessages=[], lastChatId=undefined, reading=false, lastSeen=0;
+let poll, replyTimer, lastMessages=[], messageSignature, reading=false, writing=false, writeVersion=0, lastSeen=0;
+let chatState={}, waExpanded=false, feedbackId=null;
 const dialog=$('#chat-dialog'), messages=$('#messages');
 function chatView(mode) {
   const conversation=mode==='messages';
   $('#chat-topics').hidden=conversation;messages.hidden=!conversation;
   for(const button of document.querySelectorAll('[data-chat-view]')) button.setAttribute('aria-pressed',String(button.dataset.chatView===mode));
+  paintChatControls();
   if(conversation) messages.scrollTop=messages.scrollHeight;
 }
 for(const button of document.querySelectorAll('[data-chat-view]')) button.onclick=()=>chatView(button.dataset.chatView);
-$('#chat-human').onclick=()=>{
-  const input=$('#chat-message');
-  if(!input.value) input.value=t('chatPersonDraft');
-  chatView('messages');input.focus();
-};
 const countBadge=$('#chat-unread'), chatButton=$('#chat-fab'), toast=$('#chat-toast');
 let unreadCount=0, toastTimer, observedUnread=false;
 function hideToast(){toast.hidden=true;clearTimeout(toastTimer);}
@@ -220,24 +218,91 @@ for(const chip of document.querySelectorAll('[data-chat-answer]')) chip.onclick=
   for(const peer of document.querySelectorAll('[data-chat-answer]')) peer.setAttribute('aria-pressed',String(peer===chip));
 };
 function renderMessages(records,force=false) {
-  const lastId=records.at(-1)?.id ?? 0;
-  if (!force && lastChatId!==undefined && lastChatId>=lastId) return;
-  lastMessages=records;lastChatId=lastId;
+  const signature=records.map(record=>record.id).join(',');
+  lastMessages=records;
+  if (!force && messageSignature===signature) return;
+  messageSignature=signature;
   messages.innerHTML=records.length?records.map(record=>'<div class="bubble '+(record.sender==='visitor'?'visitor':'staff')
     +'"><small>'+safe(record.name)+'</small>'+safe(record.body)+(/^\/[a-z-]+(?:#[a-z-]+)?$/.test(record.href || '') && record.label
       ?'<a class="bubble-guide" href="'+safe(record.href)+'">'+safe(record.label)+'</a>':'')+'</div>').join(''):'<div class="bubble">'+safe(t('chatEmpty'))+'</div>';
   messages.scrollTop=messages.scrollHeight;
 }
+function paintChatControls() {
+  const reply=lastMessages.at(-1);
+  const feedback=reply?.can_resolve?reply:null;
+  const id=feedback?.id ?? null;
+  if (feedbackId!==id) {waExpanded=false;feedbackId=id;}
+  const prefix=chatState.nextReplyIn!=null?'assistantTyping':'teamTyping';
+  const typing=chatState.nextReplyIn!=null || chatState.staffTyping;
+  const indicator=$('#chat-typing-label');
+  indicator.dataset.t=prefix;
+  indicator.textContent=t(prefix);
+  $('#chat-typing').hidden=messages.hidden || !typing;
+  const solved=feedback?.resolution==='solved', unresolved=feedback?.resolution==='unresolved';
+  $('#chat-resolution').hidden=messages.hidden || !feedback || Boolean(chatState.handoffPending);
+  $('#chat-resolution-label').hidden=solved || unresolved;
+  $('#chat-vote').hidden=solved || unresolved;
+  $('#chat-solved-result').hidden=!solved;
+  $('#chat-escalation').hidden=!unresolved;
+  const panel=waExpanded && unresolved && !messages.hidden;
+  $('#chat-wa-toggle').setAttribute('aria-expanded',String(panel));
+  $('#chat-wa-panel').hidden=!panel;
+  for (const button of document.querySelectorAll('[data-chat-agent]')) {
+    button.disabled=Boolean(chatState.handoffPending);
+  }
+}
+function paintChat(response) {
+  chatState=response;
+  renderMessages(response.messages);
+  paintChatControls();
+  clearTimeout(replyTimer);
+  if(dialog.open && response.nextReplyIn!=null) {
+    replyTimer=setTimeout(refreshChat,Math.max(70,response.nextReplyIn+35));
+  }
+}
 async function refreshChat() {
-  if (reading || document.hidden) return;
+  if (!dialog.open || reading || writing || document.hidden) return;
+  const version=writeVersion;
   reading=true;
-  try { const response=await api('/api/chat');renderMessages(response.messages);$('#chat-typing').hidden=!response.staffTyping || messages.hidden;await confirmRead(lastMessages); }
-  catch (error) { $('#chat-error').textContent=error.message; }
+  try {
+    const response=await api('/api/chat');
+    if(version!==writeVersion) return;
+    paintChat(response);await confirmRead(lastMessages);
+  }
+  catch (error) { if(version===writeVersion) $('#chat-error').textContent=error.message; }
   finally { reading=false; }
 }
+async function writeChat(payload) {
+  if(writing) return false;
+  writing=true;writeVersion++;$('#chat-error').textContent='';
+  try { paintChat(await api('/api/chat',{...payload,language:currentLanguage()}));return true; }
+  catch(error) { $('#chat-error').textContent=error.message;return false; }
+  finally { writing=false; }
+}
+for (const button of document.querySelectorAll('[data-chat-solved]')) button.onclick=async()=>{
+  if(feedbackId==null) return;
+  button.disabled=true;
+  try {
+    const solved=button.dataset.chatSolved==='yes';
+    if(await writeChat({action:'feedback',replyId:feedbackId,solved}) && !solved) {
+      $('#chat-escalation [data-chat-agent]').focus();
+    }
+  } finally {button.disabled=false;}
+};
+for (const button of document.querySelectorAll('[data-chat-agent]')) button.onclick=async()=>{
+  chatView('messages');
+  await writeChat({action:'agent'});
+  $('#chat-message').focus();
+};
+$('#chat-wa-toggle').onclick=()=>{
+  waExpanded=!waExpanded;
+  paintChatControls();
+  if(waExpanded) $('#chat-wa-panel a').focus();
+};
 for (const button of document.querySelectorAll('[data-chat-open]')) button.onclick=()=>{
   if (dialog.open) return;
-  hideToast();chatView(unreadCount?'messages':'topics');dialog.showModal();renderMessages(lastMessages,true);refreshChat();poll=setInterval(refreshChat,3000);
+  hideToast();chatView(unreadCount || lastMessages.length?'messages':'topics');
+  dialog.showModal();renderMessages(lastMessages,true);refreshChat();poll=setInterval(refreshChat,3000);
 };
 $('#chat-close').onclick=()=>dialog.close();
 dialog.addEventListener('click',event=>{
@@ -245,14 +310,13 @@ dialog.addEventListener('click',event=>{
   const bounds=dialog.getBoundingClientRect();
   if(event.clientX<bounds.left || event.clientX>bounds.right || event.clientY<bounds.top || event.clientY>bounds.bottom) dialog.close();
 });
-dialog.addEventListener('close',()=>{clearInterval(poll);checkUnread();});
+dialog.addEventListener('close',()=>{clearInterval(poll);clearTimeout(replyTimer);checkUnread();});
 $('#chat-form').addEventListener('submit',async event=>{
   event.preventDefault();
   const input=$('#chat-message'), button=event.currentTarget.querySelector('button');
-  button.disabled=true; $('#chat-error').textContent='';
+  button.disabled=true;
   chatView('messages');
-  try { renderMessages((await api('/api/chat',{message:input.value,language:currentLanguage()})).messages);input.value='';input.focus(); }
-  catch (error) { $('#chat-error').textContent=error.message; }
+  try { if(await writeChat({message:input.value})) input.value='';input.focus(); }
   finally { button.disabled=false; }
 });
 const chatQuery=new URLSearchParams(location.search);

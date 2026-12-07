@@ -67,3 +67,10 @@ test('Brevo uses HTTPS and accepts branded HTML with a plaintext fallback',async
     subject:'Your OTP',textContent:'Code: 123456',htmlContent:'<p>Code: 123456</p>',
   });
 });
+
+test('Brevo reports a safe diagnostic without echoing provider details',async()=>{
+  const transport=brevoMailer('test-only-key','ops@example.test',async()=>Response.json(
+    {code:'permission_denied',message:'This IP address is not authorized. Private example: 192.0.2.20.'},{status:403}));
+  await assert.rejects(transport.verify(),error=>error.code==='BREVO_HTTP_403_IP_NOT_AUTHORIZED'
+    && !error.message.includes('192.0.2.20'));
+});

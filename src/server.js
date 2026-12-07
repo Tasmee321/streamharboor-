@@ -1,10 +1,12 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { openStore, transaction, expirationFrom, tursoSettings } from './store.js';
 import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget } from './services.js';
-import { answerSupport } from './support.js';
+import { agentRequestText, agentSupport, answerSupport } from './support.js';
+import { createChat } from './chat.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
 import { discoveryResponse, renderPublicHtml } from './discovery.js';
 import { createEmailAuth } from './email-auth.js';
@@ -38,18 +40,30 @@ const staticFiles = new Map([
   ...[...publicPages.keys()].map(route=>[route,'portal.html']),
   ['/styles.css','styles.css'], ['/cinema.css','cinema.css'], ['/app.js','app.js'], ['/portal.js','portal.js'], ['/i18n.js','i18n.js'],
   ['/site-pages.js','site-pages.js'], ['/auth.js','auth.js'], ['/whatsapp.js','whatsapp.js'], ['/store-menu.js','store-menu.js'],
-  ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'],
+  ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'], ['/favicon.png','favicon.png'],
   ['/media/hero.webp','media/hero.webp'], ['/media/sports.webp','media/sports.webp'],
   ['/media/films.webp','media/films.webp'], ['/media/world.webp','media/world.webp'], ['/mark.svg','mark.svg'],
   ['/media/display.woff2','media/display.woff2'], ['/media/body.woff2','media/body.woff2'],
   ...['arena','city','cinema','tv','culture','desert'].map(name => ['/media/'+name+'.webp','media/'+name+'.webp']),
 ]);
+const uiAssets=new Set([...staticFiles.keys()].filter(route=>/^\/[^/]+\.(?:css|js|svg)$/.test(route)));
+const assetHash=createHash('sha256');
+for (const route of uiAssets) {
+  assetHash.update(route+'\0');
+  assetHash.update(readFileSync(new URL(staticFiles.get(route),publicRoot)));
+}
+const uiPrefix='/assets/'+assetHash.digest('hex').slice(0,12);
+for (const route of uiAssets) staticFiles.set(uiPrefix+route,staticFiles.get(route));
+function versionAssets(html) {
+  return html.replace(/\b(href|src)="(\/[^/"?#]+\.(?:css|js|svg))"/g,
+    (whole,attribute,route)=>uiAssets.has(route)?attribute+'="'+uiPrefix+route+'"':whole);
+}
 for (const name of ['arena-hero','arena-mobile','city-member',...['sports','cinema','city','tv','desert','culture'].map(asset=>asset+'-card')]) {
   const file='media/'+name+'-v1.webp';
   staticFiles.set('/'+file,file);
 }
 const mime = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
-  webp: 'image/webp', svg: 'image/svg+xml', woff2: 'font/woff2' };
+  webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' };
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -106,6 +120,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const db = await openStore(cloud ? undefined : path ?? deploymentDatabase(env,databasePath,base),cloud);
   const budget=createMailBudget(db,dailyLimit);
   const reviews=createReviews(db);
+  const chat=createChat(db);
   const welcome=(id,name,email)=>queueMail(db,'welcome:'+id,email,'StreamHarbor TV: Welcome aboard',
     'Hi '+name+',\nYour StreamHarbor TV account is ready. Browse passes, check compatible devices and manage orders from your account.\n'
     +new URL('/account',base).href);
@@ -270,13 +285,14 @@ export async function createApp({ env = process.env, path, workers = true, strip
           const [fileBytes,catalogData]=await Promise.all([
             readFile(new URL(file,publicRoot)),route === '/' || route === '/plans' ? publicCatalog() : undefined,
           ]);
-          const bytes=route === '/' || publicPages.has(route)
-            ? Buffer.from(renderPublicHtml(fileBytes.toString('utf8'),route,base,publicPages,catalogData))
-            : fileBytes;
+          const html=route === '/' || publicPages.has(route)
+            ? renderPublicHtml(fileBytes.toString('utf8'),route,base,publicPages,catalogData)
+            : file.endsWith('.html')?fileBytes.toString('utf8'):null;
+          const bytes=html===null?fileBytes:Buffer.from(local?html:versionAssets(html));
           if (route === '/') res.setHeader('Link','<'+new URL('/llms.txt',base).href+'>; rel="alternate"; type="text/plain"');
           const type = file.split('.').at(-1);
-          const cache = file.endsWith('-v1.webp') ? 'public,max-age=31536000,immutable'
-            : type === 'webp' || type === 'woff2' ? 'public,max-age=86400' : 'no-cache';
+          const cache = route.startsWith(uiPrefix+'/') || file.endsWith('-v1.webp') ? 'public,max-age=31536000,immutable'
+            : ['webp','woff2','png'].includes(type) ? 'public,max-age=86400' : 'no-cache';
           res.writeHead(200, { 'Content-Type': mime[type], 'Content-Length': bytes.length,
             'Cache-Control': cache });
           res.end(req.method === 'HEAD' ? undefined : bytes);
@@ -542,33 +558,33 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const guestToken=cookieOf(req,'yasir_chat');
         const guest = !user && (guestToken || (post ? secret() : ''));
         if (!user && guest && !guestToken) cookie(res,'yasir_chat',guest,sessionLife,secure);
+        const identity=user?{column:'user_id',key:user.id,subject:'user:'+user.id}
+          :guest?{column:'guest_id',key:hash(guest),subject:'guest:'+hash(guest)}:null;
         if (post) {
           limit(req,'chat',24);
-          const { message: rawMessage, language }=await requestBody(req);
-          const message = field(rawMessage,1000);
-          requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
-          await transaction(db,async ()=>{
-            const key=user?.id || hash(guest), column=user?'user_id':'guest_id';
-            const lastReply=(await db.prepare(`SELECT m.name,a.topic FROM messages m LEFT JOIN assistant_answers a ON a.message_id=m.id
-              WHERE m.${column}=? AND m.sender='staff' ORDER BY m.id DESC LIMIT 1`).get(key));
-            const add=db.prepare('INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,?,?,?)');
-            const target=[user?.id || null,guest ? key : null];
-            await add.run(...target,'visitor',message,user?.name || 'Guest');
-            if((await storeSettings()).autoAnswers) {
-              const answer=answerSupport(message,language);
-              if(lastReply?.name!=='StreamHarbor Assistant' || answer.topic!==(lastReply.topic || 'received')) {
-                const reply=(await add.run(...target,'staff',answer.body,'StreamHarbor Assistant'));
-                await db.prepare('INSERT INTO assistant_answers(message_id,topic,href,label) VALUES (?,?,?,?)')
-                  .run(reply.lastInsertRowid,answer.topic,answer.href,answer.label);
+          const {action='message',message:rawMessage,language,replyId,solved}=await requestBody(req);
+          requireOk(['message','feedback','agent'].includes(action),400,'Choose a valid chat action.');
+          if(action==='feedback') {
+            requireOk(Number.isSafeInteger(replyId) && replyId>0 && typeof solved==='boolean',400,'Choose Yes or No for a reply.');
+            requireOk((await chat.resolve(identity,replyId,solved)).changes,404,'This reply is unavailable.');
+          } else {
+            const message=action==='agent'?agentRequestText(language):field(rawMessage,1000);
+            requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
+            const answer=action==='agent'?agentSupport(language):answerSupport(message,language);
+            await transaction(db,async()=>{
+              if(await chat.existingHandoff(identity)) {
+                if(action==='message') await chat.addVisitor(identity,message,user?.name || 'Guest');
+                return;
               }
-            }
-          });
+              const source=await chat.addVisitor(identity,message,user?.name || 'Guest');
+              if(answer.topic==='handoff') {
+                await chat.startHandoff(identity);
+                await chat.queue(identity,source,answer);
+              } else if((await storeSettings()).autoAnswers) await chat.queue(identity,source,answer);
+            });
+          }
         }
-        const records = user || guest ? (await db.prepare(`SELECT m.id,m.sender,m.body,m.name,m.created_at,a.topic,a.href,a.label
-          FROM messages m LEFT JOIN assistant_answers a ON a.message_id=m.id WHERE m.${user?'user_id':'guest_id'}=?
-          ORDER BY m.id DESC LIMIT 100`).all(user?.id || hash(guest))).reverse() : [];
-        const subject=chatIdentity(req,user)?.key;
-        return json(res,{ messages:records, staffTyping:Boolean(subject && typingExpiry.get(subject)>Date.now()) });
+        return json(res,{...(await chat.view(identity)),staffTyping:Boolean(identity && typingExpiry.get(identity.key)>Date.now())});
       }
       if (route==='/api/admin/reviews' && (get || post)) {
         requireOwner(user);
@@ -591,12 +607,14 @@ export async function createApp({ env = process.env, path, workers = true, strip
         ]);
         const whatsapp=settings.status==='fulfilled' && settings.value.whatsappEnabled && settings.value.whatsappNumber;
         const mailState=!smtp?'unconfigured':!smtp.verify?'configured':mail.status==='fulfilled'?'connected':'unavailable';
+        const mailReason=mail.status==='rejected' && /^BREVO_HTTP_\d{3}(?:_[A-Z0-9_]+)?$/.test(mail.reason?.code)
+          ?' Provider code: '+mail.reason.code+'.':'';
         return json(res,{checks:[
           {label:cloud?'Turso database':'SQLite database',state:database.status==='fulfilled' && database.value.ready===1?'connected':'unavailable',
             detail:cloud?'Database read check on the configured Turso connection.':'Database read check on the local store.',
             ...(cloud?{url:'https://turso.tech/app'}:{})},
           {label:env.BREVO_API_KEY?'Brevo email':'Transactional email',state:mailState,
-            detail:mailState==='unavailable'?'The provider did not confirm authentication. Check the credentials and permissions.':'Provider authentication check; no email sent.',
+            detail:mailState==='unavailable'?'The provider did not confirm authentication. Check the credentials and permissions.'+mailReason:'Provider authentication check; no email sent.',
             ...(env.BREVO_API_KEY?{url:'https://app.brevo.com/'}:{})},
           {label:'Google sign-in',state:google?'configured':'unconfigured',
             detail:google?'Callback: '+google.redirect:'No Google OAuth client configured.',url:'https://console.cloud.google.com/'},
@@ -606,6 +624,10 @@ export async function createApp({ env = process.env, path, workers = true, strip
             detail:whatsapp?'Enabled on the storefront. The link opens WhatsApp.':'Disabled or missing a public support number.',
             ...(whatsapp?{url:'https://wa.me/'+whatsapp}:{})},
         ]});
+      }
+      if (get && route === '/api/admin/chat/queue') {
+        requireStaff(user);
+        return json(res,{threads:await chat.threads()});
       }
       if (get && route === '/api/admin') {
         requireStaff(user);
@@ -619,7 +641,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const openInvoices=(await db.prepare("SELECT count(*) AS total FROM invoice_requests WHERE status='requested'").get()).total;
         const openChats=(await db.prepare(`SELECT count(*) AS total FROM messages m
           WHERE m.sender='visitor' AND m.id IN (SELECT max(id) FROM messages
-          WHERE name!='StreamHarbor Assistant' OR sender='visitor' GROUP BY coalesce(user_id,guest_id))`).get()).total;
+          WHERE name!='StreamHarbor Assistant' OR sender='visitor' GROUP BY coalesce(user_id,guest_id))
+          AND NOT EXISTS(SELECT 1 FROM assistant_reply_state r WHERE r.source_id=m.id AND r.resolution='solved')`).get()).total;
         const orderActivity=(await db.prepare(`SELECT substr(created_at,1,10) AS day,count(*) AS total FROM orders
           WHERE mode IN ('stripe','support-invoice') AND created_at >= datetime('now','start of day','-13 days') GROUP BY day ORDER BY day`).all());
         const settings=await storeSettings();
@@ -632,10 +655,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
           orders:(await db.prepare(`SELECT orders.id,orders.plan_name,orders.months,orders.amount,orders.status,orders.created_at,
             orders.expires_at,orders.mode,users.email,users.name,order_discounts.code AS coupon FROM orders JOIN users ON users.id=orders.user_id
             LEFT JOIN order_discounts ON order_discounts.order_id=orders.id WHERE orders.mode IN ('stripe','support-invoice') ORDER BY orders.rowid DESC LIMIT 100`).all()),
-          threads:(await db.prepare(`SELECT coalesce(m.user_id,m.guest_id) AS id, m.body, m.created_at, m.sender,
-            coalesce(u.name,'Guest') AS name, u.email FROM messages m LEFT JOIN users u ON u.id=m.user_id
-            WHERE m.id IN (SELECT max(id) FROM messages WHERE name!='StreamHarbor Assistant' OR sender='visitor'
-              GROUP BY coalesce(user_id,guest_id)) ORDER BY m.id DESC LIMIT 100`).all()),
+          threads:await chat.threads(),
           plans:owner ? (await db.prepare('SELECT * FROM plans ORDER BY months').all()) : [],
           coupons:owner ? (await db.prepare(`SELECT coupons.*, (SELECT count(*) FROM order_discounts d JOIN orders o ON o.id=d.order_id
             WHERE d.code=coupons.code AND o.status IN ('paid','active','refunded')) AS redeemed FROM coupons ORDER BY rowid DESC LIMIT 200`).all()) : [],
@@ -663,11 +683,13 @@ export async function createApp({ env = process.env, path, workers = true, strip
           }
           const message=field(body.message,1000);
           requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
-          await db.prepare("INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,'staff',?,?)").run(target.user_id,target.guest_id,message,'StreamHarbor Support');
+          await transaction(db,async()=>{
+            await db.prepare("INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,'staff',?,?)").run(target.user_id,target.guest_id,message,'StreamHarbor Support');
+            await chat.finishHandoff((target.user_id?'user:':'guest:')+thread);
+          });
           typingExpiry.delete(thread);
         }
-        return json(res,{ messages:(await db.prepare('SELECT id,sender,body,name,created_at FROM messages WHERE user_id=? OR guest_id=? ORDER BY id DESC LIMIT 100')
-          .all(thread,thread)).reverse() });
+        return json(res,{ messages:await chat.staffHistory(thread) });
       }
       if (post && route === '/api/admin/activate') {
         requireStaff(user);

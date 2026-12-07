@@ -45,6 +45,19 @@ test('the discovery endpoints and public page HTML expose only public content', 
   const [home,plan,robots,sitemap,guide,admin,image]=await Promise.all(
     ['/','/plans','/robots.txt','/sitemap.xml','/llms.txt','/admin','/media/arena-mobile-v1.webp'].map(path=>fetch(url+path)));
   const index=await home.text();
+  const stylesheet=index.match(/href="(\/assets\/[a-f0-9]{12}\/cinema\.css)"/)[1];
+  const script=index.match(/src="(\/assets\/[a-f0-9]{12}\/app\.js)"/)[1];
+  assert.equal(stylesheet.split('/').slice(0,-1).join('/'),script.split('/').slice(0,-1).join('/'));
+  const css=await fetch(url+stylesheet);
+  assert.match(css.headers.get('cache-control'),/immutable/);
+  await css.text();
+  const module=await fetch(new URL('./i18n.js',url+script));
+  assert.equal(module.status,200);
+  await module.text();
+  const favicon=await fetch(url+'/favicon.png');
+  assert.equal(favicon.headers.get('content-type'),'image/png');
+  const png=Buffer.from(await favicon.arrayBuffer());
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[120,120]);
   const ld=JSON.parse(index.match(/<script type="application\/ld\+json">(.*)<\/script>/)[1]);
   assert.equal(ld['@graph'][0].name,'StreamHarbor TV');
   assert.equal(ld['@graph'][0].contactPoint.url,'https://streamharbortv.com/contact');

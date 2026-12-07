@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1422">
   <meta name="description" content="StreamHarbor TV offers one-time IPTV passes for compatible smart TVs, streaming devices, phones and computers. Compare plans and get device setup help.">
-  <meta property="og:title" content="StreamHarbor TV — Big nights. Bigger screens.">
+  <meta property="og:title" content="StreamHarbor TV — IPTV Passes &amp; Free Trial">
   <meta property="og:description" content="One flexible TV pass for the screens you already love.">
   <meta property="og:type" content="website">
-  <title>StreamHarbor TV — Big nights. Bigger screens.</title>
-  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <title>StreamHarbor TV — IPTV Passes, Free Trial &amp; Device Setup</title>
+  <link rel="icon" href="/favicon.png" type="image/png" sizes="120x120">
   <link rel="preload" href="/media/arena-mobile-v1.webp" as="image" media="(width <= 650px)">
   <link rel="preload" href="/media/arena-hero-v1.webp" as="image" media="(width > 650px)">
   <link rel="stylesheet" href="/styles.css">
@@ -228,10 +228,29 @@
       <button type="button" data-chat-answer="faq1a" data-chat-href="/#plans" data-chat-link="explore" data-t="renewalShort" aria-pressed="false">Renew a pass</button>
       <button type="button" data-chat-answer="trialTeaser" data-chat-href="/trial" data-chat-link="requestTrial" data-t="freeTrial" aria-pressed="false">Free trial</button>
       <button type="button" data-chat-answer="waInvoiceHelp" data-chat-href="/contact" data-chat-link="contactPage" data-t="waInvoice" aria-pressed="false">Invoices and payments</button>
-      <button type="button" id="chat-human" data-t="chatPerson">Talk to the team</button>
+      <button type="button" data-chat-agent data-t="chatTalkAgent">Talk to an agent</button>
     </div><div class="chat-answer-card" id="chat-answer-card" hidden><p id="chat-quick-answer" role="status"></p><a id="chat-answer-link"></a></div></div>
     <div id="messages" class="chat-messages" role="log" aria-live="polite" hidden></div>
-    <p id="chat-typing" class="chat-typing" role="status" data-t="teamTyping" hidden>Support is typing…</p>
+    <p id="chat-typing" class="chat-typing" role="status" hidden><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="chat-typing-label" data-t="assistantTyping">Assistant is typing…</span></p>
+    <section id="chat-resolution" class="chat-resolution" aria-labelledby="chat-resolution-label" hidden>
+      <p id="chat-resolution-label" data-t="chatSolvedQuestion">Did this solve your issue?</p>
+      <div id="chat-vote" class="chat-followup-actions">
+        <button type="button" class="button button-small button-outline" data-chat-solved="yes" data-t="chatSolvedYes">Yes, solved</button>
+        <button type="button" class="button button-small button-outline" data-chat-solved="no" data-t="chatSolvedNo">No, I need help</button>
+      </div>
+      <p id="chat-solved-result" class="muted" role="status" data-t="chatSolvedThanks" hidden>Glad that helped.</p>
+      <div id="chat-escalation" hidden>
+        <p class="muted" data-t="chatHelpOptions">Keep going with a support agent:</p>
+        <div class="chat-followup-actions">
+          <button type="button" class="button button-small button-outline" data-chat-agent><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span data-t="chatTalkAgent">Talk to an agent</span></button>
+          <button type="button" class="button button-small button-outline chat-whatsapp-option" id="chat-wa-toggle" aria-controls="chat-wa-panel" aria-expanded="false" hidden><svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg><span>WhatsApp</span></button>
+        </div>
+        <div class="chat-wa-panel" id="chat-wa-panel" hidden>
+          <p data-t="chatWhatsAppPrompt">Continue with StreamHarbor support on WhatsApp.</p>
+          <a data-whatsapp target="_blank" rel="noopener noreferrer" hidden><svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg><span data-t="chatContinueWhatsApp">Continue to WhatsApp</span></a>
+        </div>
+      </div>
+    </section>
     <form id="chat-form">
       <label class="sr-only" for="chat-message">Message</label><input id="chat-message" name="message" placeholder="Write your message…" maxlength="1000" autocomplete="off" required>
       <button class="button button-small" type="submit" data-t="send">Send</button>

@@ -36,6 +36,12 @@ const schema=`
     CREATE TABLE IF NOT EXISTS chat_reads(subject TEXT PRIMARY KEY, seen INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS assistant_answers(message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
       topic TEXT NOT NULL, href TEXT, label TEXT);
+    CREATE TABLE IF NOT EXISTS assistant_reply_state(
+      reply_id INTEGER PRIMARY KEY REFERENCES assistant_answers(message_id) ON DELETE CASCADE,
+      source_id INTEGER NOT NULL UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
+      available_at INTEGER NOT NULL,resolution TEXT CHECK(resolution IN ('solved','unresolved'))
+    );
+    CREATE TABLE IF NOT EXISTS chat_handoffs(subject TEXT PRIMARY KEY,requested_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS store_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS invoice_requests(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),
       plan_id TEXT NOT NULL REFERENCES plans(id),plan_name TEXT NOT NULL,months INTEGER NOT NULL,connections INTEGER NOT NULL,

@@ -11,6 +11,7 @@ test('fixed duration handles month-end and leap years in UTC', () => {
 });
 
 test('protected dashboard, guest support, invoice checkout, coupons, trials, activation and offline refund', async (context) => {
+  context.mock.timers.enable({apis:['Date'],now:Date.now()});
   const origin='http://127.0.0.1:3000', ownerEmail='owner@example.test', password='testing-only-password';
   const delivery=[];
   const server=await createApp({env:{APP_URL:origin,OWNER_EMAIL:ownerEmail,OWNER_PASSWORD:password},path:':memory:',workers:false,
@@ -47,11 +48,17 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   const connection=(await owner('/api/admin/integrations')).body.checks;
   assert.equal(connection.find(check=>check.label==='SQLite database').state,'connected');
   assert.equal(connection.find(check=>check.label==='Transactional email').state,'connected');
-  const firstChat=(await guest('/api/chat',{message:'Does this work on TV?'})).body.messages;
+  const firstSend=(await guest('/api/chat',{message:'Does this work on TV?'})).body;
+  assert.equal(firstSend.messages.length,1);
+  assert.equal(firstSend.nextReplyIn,2000);
+  context.mock.timers.tick(2000);
+  const firstChat=(await guest('/api/chat')).body.messages;
   assert.equal(firstChat.length,2);
   assert.equal(firstChat[1].name,'StreamHarbor Assistant');
   assert.equal((await guest('/api/chat/unread')).body.unread,0);
-  const fire=(await guest('/api/chat',{message:'I have a Fire TV.'})).body.messages;
+  await guest('/api/chat',{message:'I have a Fire TV.'});
+  context.mock.timers.tick(2000);
+  const fire=(await guest('/api/chat')).body.messages;
   assert.equal(fire.length,4);
   assert.equal(fire.at(-1).href,'/help#fire');
   assert.equal((await unrelated('/api/chat')).body.messages.length,0);

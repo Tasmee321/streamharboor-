@@ -227,6 +227,21 @@ Object.assign(en,{teamTyping:'Support is typing…'});
 Object.assign(de,{teamTyping:'Der Support schreibt…'});
 Object.assign(fr,{teamTyping:'L’assistance écrit…'});
 Object.assign(en,{
+  assistantTyping:'Assistant is typing…',chatSolvedQuestion:'Did this solve your issue?',chatSolvedYes:'Yes, solved',
+  chatSolvedNo:'No, I need help',chatSolvedThanks:'Glad that helped.',chatHelpOptions:'Choose how you’d like to get more help:',
+  chatTalkAgent:'Talk to an agent',chatWhatsAppPrompt:'Continue with StreamHarbor support on WhatsApp.',chatContinueWhatsApp:'Continue to WhatsApp',
+});
+Object.assign(de,{
+  assistantTyping:'Der Assistent schreibt…',chatSolvedQuestion:'Wurde Ihr Anliegen gelöst?',chatSolvedYes:'Ja, gelöst',
+  chatSolvedNo:'Nein, ich brauche Hilfe',chatSolvedThanks:'Gut, dass wir helfen konnten.',chatHelpOptions:'Wählen Sie, wie Sie weitere Hilfe erhalten möchten:',
+  chatTalkAgent:'Mit dem Support sprechen',chatWhatsAppPrompt:'Kontaktieren Sie den StreamHarbor-Support per WhatsApp.',chatContinueWhatsApp:'Weiter zu WhatsApp',
+});
+Object.assign(fr,{
+  assistantTyping:'L’assistant écrit…',chatSolvedQuestion:'Votre problème est-il résolu ?',chatSolvedYes:'Oui, résolu',
+  chatSolvedNo:'Non, j’ai besoin d’aide',chatSolvedThanks:'Merci pour votre retour.',chatHelpOptions:'Choisissez comment obtenir plus d’aide :',
+  chatTalkAgent:'Parler à un conseiller',chatWhatsAppPrompt:'Continuez avec l’assistance StreamHarbor sur WhatsApp.',chatContinueWhatsApp:'Continuer sur WhatsApp',
+});
+Object.assign(en,{
   memberAccess:'Member access',staffAccess:'Staff access',adminSignIn:'Admin sign-in',adminWorkspace:'Store workspace',
   adminSignInIntro:'Use your staff account to manage orders, customers and integrations.',
   signInHeading:'Pick up where you left off.',registerHeading:'A few details and you’re ready to go.',
