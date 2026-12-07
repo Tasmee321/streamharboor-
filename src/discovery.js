@@ -1,4 +1,5 @@
 import { homeScenes } from '../public/storefront-content.js';
+import { policies } from './policies.js';
 
 const brand = 'StreamHarbor TV';
 const summary = 'StreamHarbor TV offers one-time IPTV passes for compatible smart TVs, streaming devices, phones and computers. Passes do not renew automatically. Programming and device availability vary by region and pass.';
@@ -85,6 +86,20 @@ function guideSections(route,settings) {
     +'</div>':'');
 }
 
+function policyPage(route,pages,title,description) {
+  const [label,sections]=policies[route];
+  const links=Object.entries(policies).map(([path,[key]])=>'<a class="button button-small button-outline" href="'+path+'"'
+    +(path===route?' aria-current="page"':'')+' data-t="'+key+'">'+escapeMarkup(pages.get(path)[0])+'</a>').join('');
+  const actions=route==='/privacy'
+    ? '<div class="portal-links"><a class="button" href="/contact" data-t="contactPage">Contact support</a>'
+      +'<a class="button button-outline" href="https://myaccount.google.com/connections" lang="en">Google Account connections</a></div>'
+    : '<a class="button" href="/?chat=1" data-t="chat">Live chat</a>';
+  return '<div class="policy-page" data-policy-page="'+label+'"><div class="portal-top"><p class="eyebrow">STREAMHARBOR TV</p>'
+    +'<h1 data-t="'+label+'">'+title+'</h1><p lang="en">'+description+'</p></div><nav class="portal-links" aria-label="Policies">'+links+'</nav>'
+    +'<div class="stack policy-body">'+sections.map(([heading,...paragraphs])=>'<section class="panel" lang="en"><h2>'+escapeMarkup(heading)+'</h2>'
+      +paragraphs.map(copy=>'<p class="muted">'+escapeMarkup(copy)+'</p>').join('')+'</section>').join('')+actions+'</div></div>';
+}
+
 export function discoveryResponse(route,base,pages) {
   const plain = 'text/plain; charset=utf-8';
   if (route === '/robots.txt') {
@@ -128,7 +143,9 @@ export function renderPublicHtml(html,route,base,pages,{plans=[],settings={},rev
     .replace('<title>StreamHarbor TV — Account</title>',()=>'<title>'+title+' · '+brand+'</title>')
     .replace('<meta name="robots" content="noindex">',()=>'<meta name="description" content="'+description+'">')
     .replace('</head>',()=>links+'</head>')
-    .replace('<p class="notice" role="status">Loading your workspace…</p>',()=>'<section class="portal-top" data-public-summary><p class="eyebrow">STREAMHARBOR TV</p><h1>'+title+'</h1><p>'+description+'</p></section>'
-      +(route === '/plans' && plans.length ? '<section class="plan-grid" aria-label="Available passes">'+staticPlans(plans)+'</section>' : '')
-      +guideSections(route,settings));
+    .replace('<p class="notice" role="status">Loading your workspace…</p>',()=>Object.hasOwn(policies,route)
+      ? policyPage(route,pages,title,description)
+      : '<section class="portal-top" data-public-summary><p class="eyebrow">STREAMHARBOR TV</p><h1>'+title+'</h1><p>'+description+'</p></section>'
+        +(route === '/plans' && plans.length ? '<section class="plan-grid" aria-label="Available passes">'+staticPlans(plans)+'</section>' : '')
+        +guideSections(route,settings));
 }

@@ -7,6 +7,7 @@ import { homeScenes, storefrontCopyFields } from './storefront-content.js';
 
 const $=(selector)=>document.querySelector(selector);
 const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
+const policyKey=root.querySelector('[data-policy-page]')?.dataset.policyPage;
 let boot, admin, activeTab='Overview', activeThread, threadTimer, messagesKey, billingLookup='';
 let authMode=locationPath==='/account' && query.get('mode')==='register'?'register':'login', orderTimer;
 let checkoutPlan, checkoutCoupon=sessionStorage.getItem('streamharbor-coupon') || '', priceQuote, quoteVersion=0;
@@ -14,7 +15,7 @@ let lastInvoice=null, invoiceBusy=false;
 let selectedCountry=localStorage.getItem('streamharbor-country') || '';
 let localQuote=null, regionRequest=0;
 $('#language').value=languagePreference();
-$('#language').onchange=(event)=>{setLanguage(event.target.value); if(boot) render().catch(showFatal);};
+$('#language').onchange=(event)=>{setLanguage(event.target.value);if(boot || policyKey) render().catch(showFatal);};
 const label=(key)=>safe(t(key));
 const countryName=(code)=>new Intl.DisplayNames([currentLanguage()],{type:'region'}).of(code);
 function regionOptions() {
@@ -57,7 +58,9 @@ const cells=(...fields)=>'<tr>'+fields.map(value=>'<td>'+value+'</td>').join('')
 const refCode=(value)=>'<code dir="ltr">'+safe(value)+'</code>';
 const refLine=(key,value)=>'<small class="muted">'+label(key)+': '+refCode(value)+'</small>';
 const confirmationHref=(reference)=>'/order-confirmation?order='+encodeURIComponent(reference);
-function showFatal(error) { root.innerHTML=title('Could not open this page','STREAMHARBOR TV')+note(error.message); }
+function showFatal(error) {
+  if (!policyKey) root.innerHTML=title('Could not open this page','STREAMHARBOR TV')+note(error.message);
+}
 function onSubmit(selector,action) {
   const form=$(selector);
   if (!form) return;
@@ -429,33 +432,6 @@ function helpPage() {
     +'<details><summary>App does not appear in the store</summary><p>Check the exact model, OS and region. Share them with support so the team can suggest a compatible app or device.</p></details></section></div></div>';
   if(location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
-const policies = {
-  '/terms':['terms',[
-    ['Accounts and access','Keep account credentials and setup links private. Use the service on compatible devices and within the simultaneous connection limit shown at purchase.'],
-    ['Passes and trials','Paid passes are one-time purchases. A trial is limited to one request per account and is subject to approval. The duration shown on the trial page starts at activation.'],
-    ['Availability','Programming, resolution and device compatibility can differ by region, plan and provider. Check with support before ordering if a particular channel or device is essential.'],
-    ['Use and billing','Use the service where available and comply with applicable rules. Checkout shows the total and discount before payment. Support can review billing and access issues.'],
-  ]],
-  '/privacy':['privacy',[
-    ['What is collected','We collect account details, country and device selections, order and trial records, and messages you send to support. Sign-in and guest chat use cookies.'],
-    ['How information is used','We use these details to manage accounts and orders, activate access, respond to support requests, send service updates, and prevent fraud.'],
-    ['Service providers','The payment provider processes payments. We do not store full card details. Google sign-in and email delivery may be handled by the configured providers.'],
-    ['Preferences and requests','Language, country and the coupon in your checkout are stored by your browser. Contact support to ask about access, correction or deletion of your information. Records may be kept for billing, security or legal needs.'],
-  ]],
-  '/refunds':['refundPolicy',[
-    ['Request a review','Contact support with your order ID, purchase date and a short description of the issue. Do not send full card details or passwords.'],
-    ['What is reviewed','Support reviews duplicate charges, failed activation, and service issues against the order history and applicable consumer rights. Refund eligibility depends on the circumstances and the laws that apply.'],
-    ['How refunds are issued','If approved, a refund is sent through the original payment provider. The provider or bank determines when it appears. Refunded passes may be deactivated.'],
-    ['Consumer rights','Nothing in this policy limits any refund, withdrawal or other mandatory consumer rights that apply to your purchase.'],
-  ]],
-};
-function policyPage() {
-  const [heading,sections]=policies[locationPath];
-  root.innerHTML='<div class="policy-page">'+title(t(heading),'STREAMHARBOR TV')
-    +'<nav class="portal-links" aria-label="Policies">'+Object.entries(policies).map(([path,[key]])=>'<a class="button button-small button-outline" href="'+safe(path)+'"'+(path===locationPath?' aria-current="page"':'')+'>'+label(key)+'</a>').join('')+'</nav>'
-    +'<div class="stack policy-body">'+sections.map(([name,copy])=>'<section class="panel"><h2>'+safe(name)+'</h2><p class="muted">'+safe(copy)+'</p></section>').join('')
-    +'<a class="button" href="/?chat=1">'+label('chat')+'</a></div></div>';
-}
 function planEdit(plan=null) {
   return '<form class="panel stack plan-edit" data-id="'+safe(plan?.id)+'"><h3>'+safe(plan?plan.name:'Create a plan')+'</h3>'
     +'<label>Plan name<input name="name" maxlength="40" required value="'+safe(plan?.name)+'"></label>'
@@ -824,24 +800,25 @@ async function staff() {
 }
 async function render() {
   translate();
-  mountStoreMenu(boot.user);
-  if(locationPath!=='/tv/admin') mountWhatsApp(boot.whatsapp);
+  mountStoreMenu(boot?.user);
+  if(boot && locationPath!=='/tv/admin') mountWhatsApp(boot.whatsapp);
   clearTimeout(orderTimer);
   updateCart();
-  const pageKey=({'/checkout':'prepareInvoice','/tv/admin':'admin','/trial':'freeTrial','/regions':'regionLineup','/help':'helpGuides',
-    '/refunds':'refundPolicy','/privacy':'privacy','/terms':'terms','/order-confirmation':'orderConfirmation'})[locationPath] || sitePageTitles[locationPath] || 'myAccount';
+  const pageKey=policyKey || ({'/checkout':'prepareInvoice','/tv/admin':'admin','/trial':'freeTrial','/regions':'regionLineup','/help':'helpGuides',
+    '/order-confirmation':'orderConfirmation'})[locationPath] || sitePageTitles[locationPath] || 'myAccount';
   document.title=(pageKey==='admin'?'Admin workspace':t(pageKey))+' · StreamHarbor TV';
-  $('#logout').hidden=!boot.user;
+  $('#logout').hidden=!boot?.user;
+  if(policyKey) return;
   if(locationPath==='/checkout') checkout();
   else if(locationPath==='/tv/admin') await staff();
   else if(locationPath==='/trial') await trialPage();
   else if(locationPath==='/regions') regionsPage();
   else if(locationPath==='/help') helpPage();
   else if(locationPath==='/order-confirmation') await confirmationPage();
-  else if(Object.hasOwn(policies,locationPath)) policyPage();
   else if(Object.hasOwn(sitePageTitles,locationPath)) renderSitePage(root,locationPath,boot,selectedCountry);
   else await account();
 }
 $('#logout').onclick=async()=>{try{await api('/api/logout',{});location.assign('/');}catch(error){showFatal(error);}};
-mountStoreMenu();
+if(policyKey) await render();
+else mountStoreMenu();
 try { boot=await api('/api/bootstrap');setTrialHours(boot.trialHours);selectedCountry=preferredCountry(boot.regions);await render();if(locationPath==='/checkout') loadRegionRate(); } catch(error) { showFatal(error); }

@@ -87,6 +87,39 @@ test('the discovery endpoints and public page HTML expose only public content', 
   await image.arrayBuffer();
 });
 
+test('the branding homepage and policies are public without JavaScript or a session',async t=>{
+  const origin='https://streamharbortv.com';
+  const server=await createApp({env:{APP_URL:origin,OWNER_EMAIL:'owner@example.test',
+    OWNER_PASSWORD:randomUUID()},path:':memory:',workers:false});
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port;
+  const paths=['/','/privacy','/terms','/refunds'];
+  const replies=await Promise.all(paths.map(path=>fetch(url+path,{redirect:'manual'})));
+  const [home,privacy,terms,refunds]=await Promise.all(replies.map(async(reply,index)=>{
+    assert.equal(reply.status,200,paths[index]);
+    assert.equal(reply.headers.get('location'),null);
+    assert.equal(reply.headers.get('set-cookie'),null);
+    assert.equal(reply.headers.get('x-robots-tag'),null);
+    const html=await reply.text();
+    assert.doesNotMatch(html,/name="robots" content="noindex"/);
+    assert.ok(html.includes('<link rel="canonical" href="'+origin+paths[index]+'">'));
+    return html;
+  }));
+  assert.match(home,/<p class="feature-purpose" data-t="storePurpose">StreamHarbor TV lets you compare one-time IPTV passes/);
+  assert.match(home,/<a href="\/privacy" data-t="privacy">Privacy policy<\/a>/);
+  assert.match(privacy,/<h1 data-t="privacy">Privacy policy<\/h1>/);
+  assert.match(privacy,/<h2>Google Sign-In: what we access and why<\/h2>/);
+  assert.match(privacy,/Google account identifier, verified email address and display name/);
+  assert.match(privacy,/We do not store Google access or refresh tokens/);
+  assert.match(privacy,/<h2>Hosting, email and other services<\/h2>/);
+  assert.match(privacy,/<h2>Retention, deletion and your choices<\/h2>/);
+  assert.match(privacy,/<a class="button" href="\/contact" data-t="contactPage">Contact support<\/a>/);
+  assert.match(privacy,/href="https:\/\/myaccount.google.com\/connections"/);
+  assert.match(terms,/<h2>Accounts and access<\/h2>/);
+  assert.match(refunds,/<h2>Request a review<\/h2>/);
+});
+
 test('only the owner can change storefront content and saved copy is safe in public HTML',async context=>{
   const origin='http://127.0.0.1:3000', ownerEmail='editor@example.test', password=randomUUID();
   const app=await createApp({env:{APP_URL:origin,OWNER_EMAIL:ownerEmail,OWNER_PASSWORD:password},path:':memory:',workers:false});
@@ -113,6 +146,7 @@ test('only the owner can change storefront content and saved copy is safe in pub
   assert.deepEqual((await saved.json()).storefront,content);
   const home=await fetch(base).then(response=>response.text());
   assert.match(home,/data-scene="2"/);
+  assert.match(home,/data-t="storePurpose">StreamHarbor TV lets you compare one-time IPTV passes/);
   assert.match(home,/href="\/media\/city-hero-v1\.webp" as="image"/);
   assert.match(home,/id="feature-art-mobile"[^>]+city-member-v1\.webp/);
   assert.match(home,/data-scene-button="2" aria-pressed="true"/);

@@ -33,7 +33,7 @@ const publicPages = new Map([
   ['/trial',['Free trial','Try StreamHarbor TV on a compatible device before requesting a paid pass. No card is required.']],
   ['/help',['Device setup guides','Find step-by-step setup and troubleshooting for your device.']],
   ['/terms',['Terms of service','Read the terms for StreamHarbor TV passes, trial access and billing.']],
-  ['/privacy',['Privacy policy','Learn how StreamHarbor TV handles account and order information.']],
+  ['/privacy',['Privacy policy','See what information StreamHarbor TV collects, how we handle Google Sign-In data, and how to request access, corrections or deletion.']],
   ['/refunds',['Refund policy','Learn how to request a review of your StreamHarbor TV order.']],
 ]);
 const staticFiles = new Map([

@@ -1,0 +1,33 @@
+export const policies = {
+  '/terms':['terms',[
+    ['Accounts and access','Keep account credentials and setup links private. Use the service on compatible devices and within the simultaneous connection limit shown at purchase.'],
+    ['Passes and trials','Paid passes are one-time purchases. A trial is limited to one request per account and is subject to approval. The duration shown on the trial page starts at activation.'],
+    ['Availability','Programming, resolution and device compatibility can differ by region, plan and provider. Check with support before ordering if a particular channel or device is essential.'],
+    ['Use and billing','Use the service where available and comply with applicable rules. Checkout shows the total and discount before payment. Support can review billing and access issues.'],
+  ]],
+  '/privacy':['privacy',[
+    ['Account, trial and support information',
+      'StreamHarbor TV collects your name and email address when you create an account. If you set a password, the website stores a password hash rather than the password itself. We use email verification codes for signup, sign-in or password reset.',
+      'When you request a trial or invoice, we record the details needed to process it, such as your selected country or device, plan, invoice and order references, and activation status. We keep messages and details you send to support. If you submit a review, its display name, rating and text become public only if the review is published.'],
+    ['Google Sign-In: what we access and why',
+      'Google Sign-In is optional. If you choose Continue with Google, we request the standard OpenID Connect permissions (openid, email and profile). We use your Google account identifier, verified email address and display name to create your StreamHarbor TV account or recognize it when you return. Your email address may also be used for account, trial and order notices and to respond to your support requests.',
+      'We save the account identifier, verified email address and display name in our account database. The Google access token is used during sign-in to retrieve your profile. We do not store Google access or refresh tokens or store your Google password. We do not request access to Gmail, Drive, contacts or calendars. We do not sell Google user data or use it for advertising.'],
+    ['How we use and protect information',
+      'We use account, trial, invoice and order information to provide and activate passes, prevent misuse, send transactional emails and help with billing or device setup. We may use connection information, such as IP addresses, to protect the site from abuse. The website uses HTTPS and limits access to account records through authenticated roles.'],
+    ['Hosting, email and other services',
+      'Hostinger provides website hosting. The account database is hosted by Turso when configured. Our transactional email provider, such as Brevo, receives recipient addresses and message contents needed to deliver account and order notices. That can include the name and email from your Google sign-in, for example in a welcome email. These providers process the information to deliver their services.',
+      'New orders use support-assisted invoices. This website does not collect card details. Stripe may still process payments or refunds for older orders paid through Stripe. If you choose to contact support via WhatsApp, WhatsApp processes your conversation under its own privacy policy and we use the details you send to respond. We may also disclose information when required by law.'],
+    ['Cookies and browser storage',
+      'The site uses first-party cookies for your sign-in session, the Google sign-in handoff and guest live chat. The session and guest chat cookies can last up to 14 days; the Google handoff cookie lasts up to 10 minutes. Your browser can remember your language, selected country and saved pass, and keep a coupon during your checkout session.'],
+    ['Retention, deletion and your choices',
+      'We keep account records, including the Google information saved when you sign up, while we maintain your StreamHarbor TV account. We retain invoice, order and support records as needed to operate the service, resolve disputes and meet billing, security or legal obligations.',
+      'To request a copy, correction or deletion of your account or personal information, including information received from Google, contact StreamHarbor TV support. Include the email address on your account and what you want us to remove or correct. We may ask you to confirm account ownership. Do not send a password or verification code. Records required for billing, security or legal reasons may need to be retained.',
+      'You can remove StreamHarbor TV from your Google Account’s third-party connections. Removing the connection does not delete the data the site has already stored. Contact us separately to request deletion.'],
+  ]],
+  '/refunds':['refundPolicy',[
+    ['Request a review','Contact support with your order ID, purchase date and a short description of the issue. Do not send full card details or passwords.'],
+    ['What is reviewed','Support reviews duplicate charges, failed activation, and service issues against the order history and applicable consumer rights. Refund eligibility depends on the circumstances and the laws that apply.'],
+    ['How refunds are issued','If approved, a refund is sent through the original payment provider. The provider or bank determines when it appears. Refunded passes may be deactivated.'],
+    ['Consumer rights','Nothing in this policy limits any refund, withdrawal or other mandatory consumer rights that apply to your purchase.'],
+  ]],
+};

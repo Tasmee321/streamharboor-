@@ -15,6 +15,8 @@ Use a local, ignored `.env` file copied from `.env.example`. Do not put secrets 
 
 In the same Cloud project that holds the running OAuth client, open [Google Auth Platform → Branding](https://console.cloud.google.com/auth/branding). Set the app name to **StreamHarbor TV** and upload the [120×120 app logo](public/favicon.png). Use `https://streamharbortv.com/` as the homepage, `https://streamharbortv.com/privacy` as the privacy policy, and `https://streamharbortv.com/terms` as the terms. Set a support email you control and add `streamharbortv.com` under **Authorized domains**. Keep the exact web-client callback `https://streamharbortv.com/api/oauth/google/callback`. Publish for external customers in **Audience** when ready, and complete [Brand Verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification) if prompted. Google controls when and where the logo is shown.
 
+For re-verification, deploy the public homepage and detailed privacy policy before selecting **I have fixed the issues → Proceed** in Branding. Check both URLs signed out, and run **URL Inspection → Test live URL** for each in [Search Console](https://search.google.com/search-console/). If Google's live test cannot fetch a URL, send the affected URL, status and test time to Hostinger Support to check CDN or firewall logs. Sending a Googlebot user-agent from a local machine does not test access for a verified Google crawler.
+
 ### Google Search Console
 
 1. [Add a property](https://search.google.com/search-console/welcome) and choose **Domain**. Enter `streamharbortv.com` without `https://` or a path.

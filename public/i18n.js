@@ -406,6 +406,10 @@ Object.assign(fr,{
   reviewSubmit:'Envoyer pour modération',reviewWithdraw:'Retirer l’avis',reviewWithdrawConfirm:'Retirer votre avis de la page d’accueil ?',
   reviewWithdrawn:'Avis retiré.',
 });
+en.storePurpose='StreamHarbor TV lets you compare one-time IPTV passes, find setup guides for compatible devices, and request a free trial. You can browse plans and guides without signing in.';
+de.storePurpose='Bei StreamHarbor TV können Sie einmalig bezahlte IPTV-Pässe vergleichen, Einrichtungsanleitungen finden und einen kostenlosen Test anfragen. Pässe und Anleitungen sind ohne Anmeldung einsehbar.';
+fr.storePurpose='Sur StreamHarbor TV, comparez les pass IPTV sans renouvellement, consultez les guides pour les appareils compatibles et demandez un essai gratuit. Les offres et les guides sont accessibles sans connexion.';
+
 const catalog = { en, de, fr };
 const browserLocales = navigator.languages?.length ? navigator.languages : [navigator.language];
 const browserLanguage=browserLocales.map(value=>value?.split('-')[0]).find(value=>Object.hasOwn(catalog,value)) || 'en';
