@@ -322,11 +322,13 @@ $('#chat-form').addEventListener('submit',async event=>{
 const chatQuery=new URLSearchParams(location.search);
 if(chatQuery.has('chat')){
   $('#chat-fab').click();
-  const invoice=chatQuery.get('invoice');
-  if(/^INV-[0-9A-F]{12}$/.test(invoice || '')){
+  const invoice=chatQuery.get('invoice') || '', order=chatQuery.get('order') || '';
+  const draft=/^INV-[0-9A-F]{12}$/.test(invoice)?t('invoiceChatDraft')+' '+invoice
+    :/^SH-ORD-[0-9A-F]{16}$/.test(order)?t('orderChatDraft')+' '+order:'';
+  if(draft){
     chatView('messages');
     const input=$('#chat-message');
-    input.value=t('invoiceChatDraft')+' '+invoice;
+    input.value=draft;
     input.focus();
   }
 }

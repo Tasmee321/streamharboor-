@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tursoSettings } from '../src/store.js';
-import { brevoMailer } from '../src/services.js';
+import { brevoMailer, mailCheckFailure } from '../src/services.js';
 
 test('Turso configuration requires its HTTPS database address and scoped token',()=>{
   const url='libsql://test-team.aws-eu-central-1.turso.io';
@@ -37,9 +37,16 @@ test('libSQL adapter initializes, rolls back and persists edits across connectio
     }),/abort scripted edit/);
     assert.equal((await label.get('monthly')).amount,1299);
     await transaction(db,async()=>{ await update.run(1675,'monthly'); });
+    await transaction(db,async()=>{
+      await db.prepare('INSERT INTO users(id,name,email) VALUES (?,?,?)').run('cloud-user','Member','member@example.test');
+      await db.prepare(`INSERT INTO orders(id,user_id,plan_id,plan_name,months,amount,connections,mode,status)
+        VALUES ('cloud-order','cloud-user','monthly','Monthly',1,1675,1,'stripe','paid')`).run();
+    });
     await db.close();
     db=await openStore(undefined,options,createClient);
     assert.equal((await db.prepare("SELECT amount FROM plans WHERE id='monthly'").get()).amount,1675);
+    assert.match((await db.prepare("SELECT reference FROM customer_references WHERE user_id='cloud-user'").get()).reference,/^SH-CUS-[0-9A-F]{16}$/);
+    assert.match((await db.prepare("SELECT reference FROM order_references WHERE order_id='cloud-order'").get()).reference,/^SH-ORD-[0-9A-F]{16}$/);
     await db.close();
   };
   try {
@@ -50,27 +57,45 @@ test('libSQL adapter initializes, rolls back and persists edits across connectio
   }
 });
 
-test('Brevo uses HTTPS and accepts branded HTML with a plaintext fallback',async()=>{
+test('Brevo sandbox probes transactional sending without changing real email requests',async()=>{
   const calls=[];
   const transport=brevoMailer('test-only-key','StreamHarbor <ops@example.test>',async(url,options)=>{
     calls.push({url,options});
     return Response.json({ok:true});
   });
   await transport.verify();
+  await transport.checkDelivery();
   await transport.sendMail({to:'customer@example.test',subject:'Your OTP',text:'Code: 123456',html:'<p>Code: 123456</p>'});
   assert.equal(calls[0].url,'https://api.brevo.com/v3/account');
   assert.equal(calls[0].options.method,'GET');
   assert.equal(calls[1].url,'https://api.brevo.com/v3/smtp/email');
   assert.equal(calls[1].options.headers['api-key'],'test-only-key');
-  assert.deepEqual(JSON.parse(calls[1].options.body),{
+  const sandbox=JSON.parse(calls[1].options.body);
+  assert.deepEqual(sandbox.headers,{'X-Sib-Sandbox':'drop'});
+  assert.deepEqual(sandbox.to,[{email:'ops@example.test'}]);
+  assert.equal(sandbox.sender.email,'ops@example.test');
+  assert.equal(calls[2].url,calls[1].url);
+  assert.deepEqual(JSON.parse(calls[2].options.body),{
     sender:{name:'StreamHarbor',email:'ops@example.test'},to:[{email:'customer@example.test'}],
     subject:'Your OTP',textContent:'Code: 123456',htmlContent:'<p>Code: 123456</p>',
   });
 });
 
-test('Brevo reports a safe diagnostic without echoing provider details',async()=>{
-  const transport=brevoMailer('test-only-key','ops@example.test',async()=>Response.json(
-    {code:'permission_denied',message:'This IP address is not authorized. Private example: 192.0.2.20.'},{status:403}));
-  await assert.rejects(transport.verify(),error=>error.code==='BREVO_HTTP_403_IP_NOT_AUTHORIZED'
-    && !error.message.includes('192.0.2.20'));
+test('Brevo send diagnostics distinguish blocked IPs, rejected senders and authentication',async()=>{
+  const fixtures=[
+    [403,{code:'permission_denied',message:'Unrecognised IP address 192.0.2.20.'},'IP_NOT_AUTHORIZED','outbound IP'],
+    [400,{code:'invalid_parameter',message:'Sender person@example.test is not valid.'},'SENDER_NOT_AUTHORIZED','MAIL_FROM'],
+    [401,{code:'unauthorized',message:'Fixture'} ,'UNAUTHORIZED','BREVO_API_KEY'],
+    [403,{code:'account_under_validation',message:'Fixture'},'ACCOUNT_UNDER_VALIDATION','account review'],
+  ];
+  for(const [status,body,category,hint] of fixtures) {
+    const transport=brevoMailer('test-only-key','ops@example.test',async()=>Response.json(body,{status}));
+    await assert.rejects(transport.checkDelivery(),error=>{
+      const detail=mailCheckFailure(error);
+      return error.code==='BREVO_HTTP_'+status+'_'+category && detail.includes(hint)
+        && !detail.includes('192.0.2.20') && !detail.includes('person@example.test');
+    });
+  }
+  const nonJson=brevoMailer('test-only-key','ops@example.test',async()=>new Response('Forbidden',{status:403}));
+  await assert.rejects(nonJson.checkDelivery(),{code:'BREVO_HTTP_403'});
 });

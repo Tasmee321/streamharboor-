@@ -37,9 +37,15 @@ In the same Cloud project that holds the running OAuth client, open [Google Auth
    SMTP_DAILY_LIMIT=300
    ```
 
-4. Run `npm.cmd run verify:mail` to verify the connection and authentication without sending mail. Restart the server, then request one email code using a mailbox you control and confirm it arrives.
+4. Run `npm.cmd run verify:mail` for a no-delivery check. With the Brevo API this makes a [sandbox request](https://developers.brevo.com/docs/using-sandbox-mode) through the transactional sending endpoint using `MAIL_FROM`. With SMTP it verifies the connection and authentication only. Restart the server, then request one email code using a mailbox you control and confirm it arrives.
 5. Check **Admin → Email** for queued emails and usage. OTP and queued transactional messages share a persistent application cap of 300 SMTP attempts per rolling 24 hours. Brevo separately enforces its own account quota, which may include mail sent by other apps. If the application cap is reached, queued mail waits until budget frees up.
 
-If hPanel runtime logs show `BREVO_HTTP_403`, the provider rejected the send. Check that the API key is active and can send transactional mail, the sender is verified, and the transactional platform is active. Only change an IP allowlist if Brevo identifies it as the cause. Hostinger’s public site IP is not necessarily the outbound IP. Logs may append a more specific provider category without revealing credentials.
+### If a production email returns 403
+
+1. In [Admin → Integrations](https://streamharbortv.com/tv/admin), click **Check connections**. The Brevo card tests the transactional endpoint **from Hostinger** without sending to any mailbox. A successful sandbox check is not proof of inbox delivery.
+2. For `IP_NOT_AUTHORIZED`, open **Brevo → Security → Authorized IPs → Unauthorized IP addresses** and match the latest attempt to Hostinger’s outbound IP. Allow only the address Hostinger confirms for the app. Keep IP protection on; the domain’s DNS address is not necessarily the outgoing address.
+3. For `SENDER_NOT_AUTHORIZED`, verify the address under **Brevo → Senders, Domains & Dedicated IPs** and use that address in `MAIL_FROM`. For a 401, check that `BREVO_API_KEY` in hPanel contains a Brevo API key, not an SMTP key. Leave `SMTP_URL` unset with the API.
+4. For a generic 403 with no matching blocked IP, check whether Brevo transactional sending is active and ask Brevo support for the refusal reason using the attempt timestamp. Do not reset DNS or grant broad permissions to troubleshoot a 403.
+5. After correcting the provider settings, recheck from production and request a **new** OTP to a mailbox you control. Failed or expired OTPs are never replayed. An outbound sending domain does not need a receiving mailbox, but receiving email at an address on the domain requires working mailbox and MX records.
 
 For production hosting, enter the same values as environment secrets on the hosting provider. Do not upload `.env`.

@@ -6,7 +6,7 @@ import { mountStoreMenu } from './store-menu.js';
 
 const $=(selector)=>document.querySelector(selector);
 const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
-let boot, admin, activeTab='Overview', activeThread, threadTimer, messagesKey;
+let boot, admin, activeTab='Overview', activeThread, threadTimer, messagesKey, billingLookup='';
 let authMode=locationPath==='/account' && query.get('mode')==='register'?'register':'login', orderTimer;
 let checkoutPlan, checkoutCoupon=sessionStorage.getItem('streamharbor-coupon') || '', priceQuote, quoteVersion=0;
 let lastInvoice=null, invoiceBusy=false;
@@ -53,6 +53,9 @@ const result='<p class="status-text" role="status"></p>';
 const table=(head,body)=>'<div class="table-wrap"><table class="data-table"><thead><tr>'
   +head.map(v=>'<th scope="col">'+safe(v)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
 const cells=(...fields)=>'<tr>'+fields.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
+const refCode=(value)=>'<code dir="ltr">'+safe(value)+'</code>';
+const refLine=(key,value)=>'<small class="muted">'+label(key)+': '+refCode(value)+'</small>';
+const confirmationHref=(reference)=>'/order-confirmation?order='+encodeURIComponent(reference);
 function showFatal(error) { root.innerHTML=title('Could not open this page','STREAMHARBOR TV')+note(error.message); }
 function onSubmit(selector,action) {
   const form=$(selector);
@@ -235,21 +238,24 @@ function checkout() {
 }
 function orderCard(order) {
   const expired=order.status==='active' && new Date(order.expires_at)<new Date();
+  const reference=order.reference || order.id;
   return '<article class="order-card"><div class="order-head"><h3>'+safe(order.plan_name)+'</h3>'+status(expired?'expired':order.status)
     +'</div><p class="muted">'+safe(duration(order.months))+' · '+safe(toMoney(order.amount))+' · '+safe(day(order.created_at))
-    +'</p><small class="muted">Order ID: '+safe(order.id)+'</small>'
+    +'</p>'+refLine('orderReference',reference)
+    +(order.invoice_reference?refLine('invoiceReference',order.invoice_reference):'')
     +(order.coupon?'<p class="muted">'+label('couponCode')+': '+safe(order.coupon)+'</p>':'')
     +(order.country?'<p class="muted">'+label('country')+': '+safe(countryName(order.country))+'</p>':'')
     +(order.expires_at?'<p>'+label('expires')+' <strong>'+safe(day(order.expires_at))+'</strong></p>':'')
     +(order.setup_note?'<p class="setup-note"><strong>'+label('setup')+':</strong> '+safe(order.setup_note)+'</p>':'')
     +(order.access_url?'<a class="button button-small button-outline" rel="noopener noreferrer" target="_blank" href="'+safe(order.access_url)+'">'+label('setup')+'</a>':'')
-    +'<a class="checkout-return" href="/order-confirmation?order='+encodeURIComponent(order.id)+'">'+label('orderConfirmation')+'</a>'
+    +'<a class="checkout-return" href="'+confirmationHref(reference)+'">'+label('orderConfirmation')+'</a>'
     +'</article>';
 }
 async function confirmationPage(attempt=0) {
   if(!boot.user) return authBox();
   const id=query.get('order') || '';
   const {order}=await api('/api/order/confirmation?order='+encodeURIComponent(id));
+  const reference=order.reference || order.id;
   const confirmed=['paid','active'].includes(order.status);
   if(confirmed && sessionStorage.getItem('streamharbor-pending-order')===order.id) {
     if(cartPass()===order.plan_id) setCart('');
@@ -258,9 +264,11 @@ async function confirmationPage(attempt=0) {
   root.innerHTML='<div class="portal-narrow confirmation-page">'+title(t('orderConfirmation'),'STREAMHARBOR TV',
       confirmed?t('orderConfirmed'):order.status==='pending'?t('checkingPayment'):'')+'<article class="panel stack"><div class="order-head"><h2>'+safe(order.plan_name)
       +'</h2>'+status(order.status)+'</div><p class="muted">'+safe(duration(order.months))+' · '+safe(day(order.created_at))+'</p>'
-      +'<p><small>Order ID</small><br><b>'+safe(order.id)+'</b></p><div class="price-summary"><span>'+label('totalPrice')+'</span><strong>'
-      +safe(toMoney(order.amount))+'</strong></div><a class="button" href="/account">'+label('checkAccount')+'</a>'
-      +whatsappButton(boot.whatsapp,t('waGreeting')+'\n'+t('orderConfirmation')+': '+order.id)
+       +'<p>'+refLine('orderReference',reference)+(order.invoice_reference?'<br>'+refLine('invoiceReference',order.invoice_reference):'')+'</p>'
+       +'<div class="price-summary"><span>'+label('totalPrice')+'</span><strong>'
+       +safe(toMoney(order.amount))+'</strong></div><a class="button" href="/account#orders">'+label('checkAccount')+'</a>'
+       +'<div class="portal-links"><a class="button button-outline" href="/?chat=1&amp;order='+encodeURIComponent(reference)+'">'+label('chat')+'</a>'
+       +whatsappButton(boot.whatsapp,t('waGreeting')+'\n'+t('orderReference')+': '+reference)+'</div>'
       +(order.status==='pending'?'<button class="button button-outline" type="button" id="check-payment">Check again</button>':'')+'</article></div>';
   const refresh=$('#check-payment');
   if(refresh) refresh.onclick=()=>{clearTimeout(orderTimer);confirmationPage().catch(showFatal);};
@@ -320,11 +328,15 @@ async function account() {
     +(current.orders.length?current.orders.map(orderCard).join(''):note('No passes yet. Explore the store to choose your first pass.'))
     +'</div>'+(current.invoices.length?'<div class="invoice-history stack"><h2>'+label('invoiceHistory')+'</h2>'
       +current.invoices.map(invoice=>'<article class="order-card"><div class="order-head"><strong>'+safe(invoice.plan_name)+'</strong>'+status(invoice.status)+'</div>'
-        +'<p class="muted">'+safe(invoice.id)+' · '+safe(toMoney(invoice.amount))+'</p>'
+        +'<p class="muted">'+refLine('invoiceReference',invoice.id)+' · '+safe(toMoney(invoice.amount))+'</p>'
+        +(invoice.order_reference?'<a class="member-link" href="'+confirmationHref(invoice.order_reference)+'">'
+          +label('orderReference')+': '+refCode(invoice.order_reference)+'</a>':'')
         +(invoice.status!=='closed'?'<a class="member-link" href="/?chat=1&amp;invoice='+encodeURIComponent(invoice.id)+'">'+label('invoiceChat')+'</a>':'')+'</article>').join('')+'</div>':'')
     +'</section><aside class="panel stack" id="settings" tabindex="-1"><h2>'+label('settings')+'</h2><form class="stack" id="profile">'
     +'<label>'+label('displayName')+'<input name="name" value="'+safe(current.user.name)+'" maxlength="80" required></label>'
-    +'<p class="muted">'+safe(current.user.email)+'</p>'+result+'<button class="button button-outline" type="submit">'+label('save')+'</button></form>'
+     +'<p class="muted">'+safe(current.user.email)+'</p>'
+     +(current.user.reference?'<p>'+refLine('customerReference',current.user.reference)+'</p>':'')
+     +result+'<button class="button button-outline" type="submit">'+label('save')+'</button></form>'
     +'<div class="portal-links"><a class="button button-small button-outline" href="/?chat=1">'+label('support')+'</a>'
     +'<a class="button button-small button-outline" href="/trial">'+label('freeTrial')+'</a><a class="button button-small button-outline" href="/help">'+label('helpGuides')+'</a>'
     +(current.user.role!=='customer'?'<a class="button button-small" href="/tv/admin">Admin workspace</a>':'')
@@ -460,11 +472,19 @@ function supportSettings() {
     +check('whatsappEnabled','Show WhatsApp links')+check('invoiceEnabled','Allow checkout invoice requests')+check('autoAnswers','Enable live-chat automatic answers')
     +result+'<button class="button" type="submit">Save support settings</button></form>';
 }
+function billingSearch() {
+  return '<form class="stack" id="billing-search"><label for="billing-reference">Order, invoice, or customer reference</label>'
+    +'<div class="coupon-fields"><input id="billing-reference" name="reference" type="search" maxlength="36" autocomplete="off" spellcheck="false" value="'+safe(billingLookup)+'">'
+    +'<button class="button button-outline" type="submit">Find reference</button>'
+    +(billingLookup?'<button class="button button-outline" id="clear-billing-search" type="button">Clear</button>':'')+'</div>'+result+'</form>';
+}
 function adminInvoices() {
   return '<div class="panel stack"><div><h2>Invoice requests</h2><p class="muted">Follow up in Live Chat or WhatsApp. Record payment only after confirming it was received offline.</p></div>'
-    +(admin.invoices.length?table(['Reference','Customer','Pass','Quote','Status',''],admin.invoices.map(row=>cells(safe(row.id),
+    +billingSearch()
+    +(admin.invoices.length?table(['Invoice reference','Customer','Pass','Quote','Status','Order / action'],admin.invoices.map(row=>cells(refCode(row.id),
       safe(row.email),safe(row.plan_name)+' · '+safe(duration(row.months)),safe(toMoney(row.amount)),safe(row.order_id?'Payment recorded':row.status),
-      row.order_id?'—':tinyButton('Review','invoice',row.id))).join('')):note('No invoice requests yet.'))
+      row.order_id?refCode(row.order_reference || row.order_id):tinyButton('Review','invoice',row.id))).join(''))
+      :note(billingLookup?'No invoices match. Check the reference or clear the search.':'No invoice requests yet.'))
     +'<dialog id="invoice-review" class="console-dialog"><form class="panel stack" id="invoice-review-form"><h2>Review invoice request</h2><p id="invoice-review-meta" class="muted"></p><input type="hidden" name="id">'
     +'<label>Status<select name="status" class="control"><option value="requested">Requested</option><option value="contacted">Contacted</option><option value="closed">Closed</option></select></label>'
     +'<label>Staff note<textarea name="note" maxlength="1000"></textarea></label>'+result
@@ -475,21 +495,23 @@ const tinyButton=(text,action,id)=>'<button class="button button-small button-ou
 let refundsInProgress=false;
 function adminOrders() {
   const owner=admin.user.role==='owner';
-  return '<div class="panel"><h2>Orders</h2>'+ (admin.orders.length?table(['Customer','Pass','Total','Status','Actions'],
-    admin.orders.map(order=>cells(safe(order.name)+'<br><small class="muted">'+safe(order.email)+'</small>',
+  return '<div class="panel stack"><h2>Orders</h2>'+billingSearch()+(admin.orders.length?table(['Order reference','Customer','Pass','Total','Status','Actions'],
+    admin.orders.map(order=>cells(refCode(order.reference || order.id)+(order.invoice_reference?'<br>'+refLine('invoiceReference',order.invoice_reference):''),
+      safe(order.name)+'<br><small class="muted">'+safe(order.email)+'</small>'
+      +(order.customer_reference?'<br>'+refCode(order.customer_reference):''),
       safe(order.plan_name)+'<br><small class="muted">'+safe(day(order.created_at))+(order.coupon?' · '+safe(order.coupon):'')+'</small>',
       safe(toMoney(order.amount)),status(order.status),
       '<div class="portal-links">'+(order.status==='paid'?tinyButton('Activate','activate',order.id):'')
       +(owner&&['paid','active'].includes(order.status)?tinyButton('Refund','refund',order.id):'')+'</div>')).join(''))
-    :note('No orders yet.'))+'<p class="status-text" role="status" id="order-error"></p>'
+    :note(billingLookup?'No orders match. Check Invoices for unpaid requests, or clear the search.':'No orders yet.'))+'<p class="status-text" role="status" id="order-error"></p>'
     +'<dialog id="activation-dialog" class="console-dialog"><form class="panel stack" id="activate-form"><h2>Activate order</h2>'
     +'<input type="hidden" name="id"><label>HTTPS access link<input name="access" type="url" maxlength="500"></label>'
     +'<label>Setup instructions<textarea name="note" maxlength="1000"></textarea></label>'+result
     +'<div class="portal-links"><button type="button" id="cancel-activate" class="button button-outline">Cancel</button><button type="submit" class="button">Activate</button></div></form></dialog></div>';
 }
 function adminUsers() {
-  return '<div class="panel"><h2>Accounts and permissions</h2>'+table(['Name','Email','Role','Access'],
-    admin.users.map(user=>cells(safe(user.name),safe(user.email),safe(user.role),user.role==='owner'?'—':
+  return '<div class="panel"><h2>Accounts and permissions</h2>'+table(['Name','Customer ID','Email','Role','Access'],
+    admin.users.map(user=>cells(safe(user.name),refCode(user.reference),safe(user.email),safe(user.role),user.role==='owner'?'—':
       tinyButton(user.role==='support'?'Remove staff access':'Make support','role',user.id))).join(''))+'<p id="user-error" class="status-text" role="status"></p></div>';
 }
 function adminTrials() {
@@ -571,7 +593,8 @@ async function staff() {
     root.innerHTML=title('Staff access required','STREAMHARBOR TV')+note('This account does not have access to the admin workspace.');
     return;
   }
-  admin=await api('/api/admin');
+  const filter=billingLookup && ['Orders','Invoices'].includes(activeTab)?'?reference='+encodeURIComponent(billingLookup):'';
+  admin=await api('/api/admin'+filter);
   clearInterval(threadTimer);messagesKey=undefined;
   const owner=admin.user.role==='owner';
   const tabs=['Overview','Orders','Trials','Invoices','Support',...(owner?['Reviews','Plans','Coupons','Accounts','Settings','Integrations','Email','Audit']:[])];
@@ -607,6 +630,16 @@ async function staff() {
       +(tab===activeTab)+'">'+safe(tab)+'</button>').join('')+'<button type="button" id="refresh-admin">Refresh</button></nav><section class="admin-content">'+content[activeTab]()+'</section></div>';
   for(const button of document.querySelectorAll('[data-admin-tab]')) button.onclick=()=>{activeTab=button.dataset.adminTab;staff().catch(showFatal);};
   $('#refresh-admin').onclick=()=>staff().catch(showFatal);
+  onSubmit('#billing-search',async values=>{
+    billingLookup=String(values.get('reference')).trim();
+    await staff();$('#billing-reference')?.focus({preventScroll:true});
+  });
+  const clearBillingSearch=$('#clear-billing-search');
+  if(clearBillingSearch) clearBillingSearch.onclick=()=>{
+    const form=$('#billing-search');
+    billingLookup='';
+    staff().then(()=>$('#billing-reference')?.focus({preventScroll:true})).catch(error=>feedback(form,error.message));
+  };
   onSubmit('#store-support-settings',async(values,form)=>{
     const saved=await api('/api/admin/settings',{whatsappNumber:values.get('whatsappNumber'),supportEmail:values.get('supportEmail'),
       whatsappEnabled:values.has('whatsappEnabled'),invoiceEnabled:values.has('invoiceEnabled'),autoAnswers:values.has('autoAnswers'),trialHours:Number(values.get('trialHours'))});
@@ -623,7 +656,10 @@ async function staff() {
     const form=$('#invoice-review-form'), button=event.currentTarget;
     if(!confirm('Confirm you have received this payment outside the website. This creates a paid order.')) return;
     button.disabled=true;
-    try { await api('/api/admin/invoice/paid',{id:form.elements.id.value,received:true});$('#invoice-review').close();activeTab='Orders';await staff(); }
+    try {
+      const receipt=await api('/api/admin/invoice/paid',{id:form.elements.id.value,received:true});
+      $('#invoice-review').close();billingLookup=receipt.reference || receipt.orderId;activeTab='Orders';await staff();
+    }
     catch(error) { feedback(form,error.message); }
     finally { button.disabled=false; }
   };

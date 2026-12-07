@@ -40,15 +40,16 @@ export async function passwordMatches(password, encoded) {
   const actual = await derive(password, salt || 'invalid-user-password', 64);
   return timingSafeEqual(expected, actual) && Boolean(encoded);
 }
-const brevoCodes=new Set(['unauthorized','permission_denied','invalid_parameter','not_enough_credits','account_under_validation','missing_parameter','forbidden']);
+const brevoCodes=new Set(['unauthorized','permission_denied','invalid_parameter','not_enough_credits','account_under_validation',
+  'missing_parameter','forbidden','ip_not_authorized','sender_not_authorized','transactional_disabled']);
 async function brevoFailure(result) {
   let code='BREVO_HTTP_'+result.status;
   try {
     const payload=await result.json();
     const message=typeof payload?.message==='string'?payload.message.slice(0,500):'';
     const providerCode=typeof payload?.code==='string'?payload.code:'';
-    if (/\b(?:ip address|trusted ips?|authorized ips?|ip allowlist)\b/i.test(message)) code+='_IP_NOT_AUTHORIZED';
-    else if (/(?:sender.{0,45}(?:verify|verif|invalid|authorized|not allowed)|(?:invalid|unauthorized).{0,25}sender)/i.test(message)) code+='_SENDER_NOT_AUTHORIZED';
+    if (/\b(?:ip address(?:es)?|trusted ips?|authori[sz]ed ips?|ip allowlist|unrecogni[sz]ed ip)\b/i.test(message)) code+='_IP_NOT_AUTHORIZED';
+    else if (/(?:sender.{0,60}(?:verif|invalid|not valid|authorized|not allowed)|(?:invalid|unverified|unauthorized).{0,25}sender)/i.test(message)) code+='_SENDER_NOT_AUTHORIZED';
     else if (/(?:transactional|smtp).{0,45}(?:disabled|deactivat|not activat|suspend)/i.test(message)) code+='_TRANSACTIONAL_DISABLED';
     else if (brevoCodes.has(providerCode)) code+='_'+providerCode.toUpperCase();
   } catch { /* Preserve the HTTP status when no structured error is available. */ }
@@ -60,16 +61,44 @@ export function brevoMailer(apiKey, sender, send=fetch) {
   const from={name:address?.[1].trim() || 'StreamHarbor TV',email:address?.[2].trim() || value};
   if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from.email)) throw new Error('MAIL_FROM must contain a valid Brevo-verified email address.');
   async function request(path,body) {
-    const result=await send('https://api.brevo.com/v3/'+path,{method:body?'POST':'GET',
-      headers:{'api-key':apiKey,accept:'application/json',...(body?{'content-type':'application/json'}:{})},
-      body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(10000)});
+    let result;
+    try {
+      result=await send('https://api.brevo.com/v3/'+path,{method:body?'POST':'GET',redirect:'error',
+        headers:{'api-key':apiKey.trim(),accept:'application/json',...(body?{'content-type':'application/json'}:{})},
+        body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(10000)});
+    } catch(error) {
+      const code=error.name==='TimeoutError'?'BREVO_TIMEOUT':'BREVO_CONNECTION_FAILED';
+      throw Object.assign(new Error('Could not connect to the Brevo API.'),{code});
+    }
     if(!result.ok) throw await brevoFailure(result);
+  }
+  function transactional({to,subject,text,html},sandbox=false) {
+    return request('smtp/email',{sender:from,to:[{email:to}],subject,textContent:text,
+      ...(html?{htmlContent:html}:{}),...(sandbox?{headers:{'X-Sib-Sandbox':'drop'}}:{})});
   }
   return {
     verify:()=>request('account'),
-    sendMail:({to,subject,text,html})=>request('smtp/email',{sender:from,to:[{email:to}],subject,textContent:text,
-      ...(html?{htmlContent:html}:{})}),
+    checkDelivery:()=>transactional({to:from.email,subject:'StreamHarbor TV email configuration check',
+      text:'Sandbox check only. This message is not delivered.'},true),
+    sendMail:mail=>transactional(mail),
   };
+}
+
+export function mailCheckFailure(error) {
+  const code=error?.code;
+  if(typeof code!=='string' || !/^BREVO_(?:HTTP_\d{3}(?:_[A-Z_]+)?|TIMEOUT|CONNECTION_FAILED)$/.test(code)) {
+    if(code==='EAUTH') return 'SMTP authentication failed. Verify the SMTP login and SMTP key in Hostinger.';
+    if(['ETIMEDOUT','ECONNECTION','ECONNREFUSED'].includes(code)) return 'The SMTP server could not be reached. Confirm that your hosting plan allows its outbound SMTP port.';
+    return 'The email provider check failed. Review the server logs and verify the provider configuration.';
+  }
+  let action='Check the Brevo transactional email status, the verified sender, and any recent blocked API IPs.';
+  if(code.endsWith('_IP_NOT_AUTHORIZED')) action='In Brevo → Security → Authorized IPs, check Unauthorized IP addresses for the Hostinger outbound IP. Keep IP protection enabled.';
+  else if(code.endsWith('_SENDER_NOT_AUTHORIZED')) action='Verify the sender in Brevo → Senders, Domains & Dedicated IPs and match that address in MAIL_FROM.';
+  else if(code.endsWith('_TRANSACTIONAL_DISABLED') || code.endsWith('_ACCOUNT_UNDER_VALIDATION')) action='Check the transactional email account status in Brevo and complete any required account review.';
+  else if(code.endsWith('_NOT_ENOUGH_CREDITS')) action='Check the Brevo email credits and sending limit.';
+  else if(code.startsWith('BREVO_HTTP_401')) action='Check that Hostinger has a valid Brevo API key in BREVO_API_KEY, not an SMTP key.';
+  else if(code.endsWith('_TIMEOUT') || code.endsWith('_CONNECTION_FAILED')) action='Check whether the hosting server can reach api.brevo.com over HTTPS.';
+  return action+' Provider code: '+code+'.';
 }
 
 export function integrations(env, base) {
@@ -126,11 +155,13 @@ export function startMailWorker(db, smtp, from, base, budget) {
     try {
       const now = new Date();
       const threshold = new Date(now.valueOf() + 3 * 86400_000);
-      const expiring = (await db.prepare(`SELECT orders.id,users.email,orders.expires_at FROM orders JOIN users ON users.id=orders.user_id
+      const expiring = (await db.prepare(`SELECT orders.id,users.email,orders.expires_at,r.reference FROM orders JOIN users ON users.id=orders.user_id
+        JOIN order_references r ON r.order_id=orders.id
         WHERE orders.mode IN ('stripe','support-invoice') AND orders.status='active' AND expires_at BETWEEN ? AND ?
         AND NOT EXISTS (SELECT 1 FROM mail WHERE message_key='expiry:' || orders.id) LIMIT 100`).all(now.toISOString(),threshold.toISOString()));
       for (const order of expiring) await queueMail(db, 'expiry:' + order.id, order.email, 'StreamHarbor TV: Your pass expires soon',
-        'Your current pass expires on ' + order.expires_at.slice(0,10) + '. You can choose a new pass at ' + new URL('/#plans',base).href);
+        'Order reference: '+order.reference+'\nYour current pass expires on '+order.expires_at.slice(0,10)
+          +'. You can choose a new pass at '+new URL('/#plans',base).href);
       if (!smtp) return;
       const pending = (await db.prepare(`SELECT * FROM mail WHERE status='queued' AND next_attempt <= ? AND NOT EXISTS
         (SELECT 1 FROM orders WHERE orders.mode NOT IN ('stripe','support-invoice') AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)

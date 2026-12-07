@@ -21,6 +21,24 @@ const schema=`
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id,created_at);
     CREATE UNIQUE INDEX IF NOT EXISTS orders_support_invoice ON orders(payment_ref) WHERE mode='support-invoice';
+    CREATE TABLE IF NOT EXISTS customer_references(
+      user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      reference TEXT NOT NULL UNIQUE DEFAULT ('SH-CUS-' || upper(hex(randomblob(8)))));
+    CREATE TABLE IF NOT EXISTS order_references(
+      order_id TEXT NOT NULL PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+      reference TEXT NOT NULL UNIQUE DEFAULT ('SH-ORD-' || upper(hex(randomblob(8)))));
+    -- Abort rather than leaving a missing reference if an outer INSERT OR IGNORE suppresses a collision.
+    CREATE TRIGGER IF NOT EXISTS assign_customer_reference AFTER INSERT ON users BEGIN
+      INSERT INTO customer_references(user_id) VALUES (NEW.id);
+      SELECT RAISE(ABORT,'Could not assign a customer reference')
+        WHERE NOT EXISTS (SELECT 1 FROM customer_references WHERE user_id=NEW.id);
+    END;
+    CREATE TRIGGER IF NOT EXISTS assign_order_reference AFTER INSERT ON orders BEGIN
+      INSERT INTO order_references(order_id) VALUES (NEW.id);
+      SELECT RAISE(ABORT,'Could not assign an order reference')
+        WHERE NOT EXISTS (SELECT 1 FROM order_references WHERE order_id=NEW.id);
+    END;
+    CREATE TABLE IF NOT EXISTS store_migrations(name TEXT NOT NULL PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS coupons(code TEXT PRIMARY KEY, percent INTEGER NOT NULL CHECK(percent BETWEEN 1 AND 90),
       expires_at TEXT, enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
@@ -158,6 +176,14 @@ export async function openStore(path, cloudOptions, connect=createClient) {
   try {
     await connection.exec(schema);
     await store.transaction(async()=>{
+      const migration=await store.prepare('INSERT INTO store_migrations(name) VALUES (?) ON CONFLICT(name) DO NOTHING')
+        .run('public-references-v1');
+      if(migration.changes) {
+        await store.prepare(`INSERT INTO customer_references(user_id) SELECT id FROM users
+          WHERE NOT EXISTS (SELECT 1 FROM customer_references WHERE user_id=users.id)`).run();
+        await store.prepare(`INSERT INTO order_references(order_id) SELECT id FROM orders
+          WHERE NOT EXISTS (SELECT 1 FROM order_references WHERE order_id=orders.id)`).run();
+      }
       const insert=store.prepare(seed);
       for(const record of defaults) await insert.run(...record);
     });

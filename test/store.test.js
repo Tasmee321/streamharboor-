@@ -1,23 +1,76 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createApp } from '../src/server.js';
 import { expirationFrom, openStore } from '../src/store.js';
 import { createMailBudget } from '../src/services.js';
+import { queuedMail } from '../src/mail-templates.js';
 
 test('fixed duration handles month-end and leap years in UTC', () => {
   assert.equal(expirationFrom(1,new Date('2028-01-31T10:00:00Z')),'2028-02-29T10:00:00.000Z');
   assert.equal(expirationFrom(12,new Date('2028-02-29T10:00:00Z')),'2029-02-28T10:00:00.000Z');
 });
 
+test('existing accounts and orders receive unique references once without changing their IDs',async context=>{
+  const directory=await mkdtemp(join(tmpdir(),'streamharbor-legacy-')), path=join(directory,'store.sqlite');
+  context.after(()=>rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50}));
+  await (await openStore(path)).close();
+  const userIds=[randomUUID(),randomUUID()], orderIds=[randomUUID(),randomUUID()];
+  const legacy=new DatabaseSync(path);
+  try {
+    legacy.exec(`DROP TRIGGER assign_customer_reference; DROP TRIGGER assign_order_reference;
+      DROP TABLE customer_references; DROP TABLE order_references; DROP TABLE store_migrations;`);
+    const user=legacy.prepare('INSERT INTO users(id,name,email) VALUES (?,?,?)');
+    const order=legacy.prepare(`INSERT INTO orders(id,user_id,plan_id,plan_name,months,amount,connections,mode,status)
+      VALUES (?,?,'monthly','Monthly',1,1299,1,'stripe','paid')`);
+    userIds.forEach((id,index)=>{
+      user.run(id,'Legacy account','legacy-'+index+'@example.test');
+      order.run(orderIds[index],id);
+    });
+  } finally {legacy.close();}
+
+  async function snapshot() {
+    const store=await openStore(path);
+    try {
+      const customers=await store.prepare(`SELECT u.id,r.reference FROM users u
+        JOIN customer_references r ON r.user_id=u.id ORDER BY u.rowid`).all();
+      const orders=await store.prepare(`SELECT o.id,o.user_id,o.status,r.reference FROM orders o
+        JOIN order_references r ON r.order_id=o.id ORDER BY o.rowid`).all();
+      await assert.rejects(store.prepare('UPDATE order_references SET reference=? WHERE order_id=?')
+        .run(orders[0].reference,orderIds[1]),/UNIQUE constraint failed/);
+      return {customers,orders};
+    } finally {await store.close();}
+  }
+  const first=await snapshot();
+  assert.deepEqual(first.customers.map(row=>row.id),userIds);
+  assert.deepEqual(first.orders.map(row=>[row.id,row.user_id,row.status]),orderIds.map((id,index)=>[id,userIds[index],'paid']));
+  for(const [rows,pattern] of [[first.customers,/^SH-CUS-[0-9A-F]{16}$/],[first.orders,/^SH-ORD-[0-9A-F]{16}$/]]) {
+    assert.equal(new Set(rows.map(row=>row.reference)).size,2);
+    rows.forEach(row=>assert.match(row.reference,pattern));
+  }
+  assert.deepEqual(await snapshot(),first);
+});
+
 test('protected dashboard, guest support, invoice checkout, coupons, trials, activation and offline refund', async (context) => {
   context.mock.timers.enable({apis:['Date'],now:Date.now()});
   const origin='http://127.0.0.1:3000', ownerEmail='owner@example.test', password='testing-only-password';
   const delivery=[];
-  const server=await createApp({env:{APP_URL:origin,OWNER_EMAIL:ownerEmail,OWNER_PASSWORD:password},path:':memory:',workers:false,
-    mailClient:{sendMail:async mail=>delivery.push(mail),verify:async()=>{}}});
+  let providerBlocked=false;
+  const directory=await mkdtemp(join(tmpdir(),'streamharbor-orders-')), path=join(directory,'store.sqlite');
+  let server;
+  context.after(async()=>{
+    if(server?.listening) await new Promise(resolve=>server.close(resolve));
+    await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:50});
+  });
+  server=await createApp({env:{APP_URL:origin,OWNER_EMAIL:ownerEmail,OWNER_PASSWORD:password},path,workers:false,
+    mailClient:{sendMail:async mail=>delivery.push(mail),checkDelivery:async()=>{
+      if(providerBlocked) throw Object.assign(new Error('Provider detail must stay private.'),{code:'BREVO_HTTP_403_IP_NOT_AUTHORIZED'});
+    }}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  context.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port;
   function browser() {
     const jar=new Map();
@@ -42,12 +95,24 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   assert.equal(sent.status,202);
   const code=delivery.at(-1).text.match(/Code: (\d{6})/)[1];
   assert.equal((await customer('/api/auth/signup/verify',{challenge:sent.body.challenge,code,name:'Taylor',password})).status,200);
-  assert.equal((await customer('/api/bootstrap')).body.user.role,'customer');
+  const signedIn=(await customer('/api/bootstrap')).body.user;
+  assert.equal(signedIn.role,'customer');
+  assert.match(signedIn.reference,/^SH-CUS-[0-9A-F]{16}$/);
+  assert.notEqual((await owner('/api/bootstrap')).body.user.reference,signedIn.reference);
+  assert.equal((await customer('/api/account')).body.user.reference,signedIn.reference);
   assert.equal((await customer('/api/admin/plan',{})).status,403);
   assert.equal((await customer('/api/admin/integrations')).status,403);
   const connection=(await owner('/api/admin/integrations')).body.checks;
   assert.equal(connection.find(check=>check.label==='SQLite database').state,'connected');
   assert.equal(connection.find(check=>check.label==='Transactional email').state,'connected');
+  assert.match(connection.find(check=>check.label==='Transactional email').detail,/No email was sent/);
+  const sentCount=delivery.length;
+  providerBlocked=true;
+  const blocked=(await owner('/api/admin/integrations')).body.checks.find(check=>check.label==='Transactional email');
+  assert.equal(blocked.state,'unavailable');
+  assert.match(blocked.detail,/BREVO_HTTP_403_IP_NOT_AUTHORIZED/);
+  assert.ok(!blocked.detail.includes('must stay private'));
+  assert.equal(delivery.length,sentCount);
   const firstSend=(await guest('/api/chat',{message:'Does this work on TV?'})).body;
   assert.equal(firstSend.messages.length,1);
   assert.equal(firstSend.nextReplyIn,2000);
@@ -82,19 +147,39 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   assert.match(invoice.id,/^INV-[0-9A-F]{12}$/);
   assert.equal(invoice.total,1170);
   assert.equal((await customer('/api/invoices/request',selection)).body.id,invoice.id);
+  const lookup=(reference)=>'/api/admin?reference='+encodeURIComponent(reference);
+  const requestedInvoice=(await owner(lookup(invoice.id))).body;
+  assert.equal(requestedInvoice.orders.length,0);
+  assert.deepEqual(requestedInvoice.invoices.map(row=>row.id),[invoice.id]);
+  assert.equal((await customer(lookup(invoice.id))).status,403);
   assert.equal((await owner('/api/admin/invoice',{id:invoice.id,status:'contacted',note:'Follow-up scheduled'})).status,200);
   assert.equal((await customer('/api/admin/invoice/paid',{id:invoice.id,received:true})).status,403);
   assert.equal((await owner('/api/admin/invoice/paid',{id:invoice.id,received:false})).status,400);
   const receipt=await owner('/api/admin/invoice/paid',{id:invoice.id,received:true});
   assert.equal(receipt.status,200);
-  assert.equal((await owner('/api/admin/invoice/paid',{id:invoice.id,received:true})).body.orderId,receipt.body.orderId);
-  let [order]=(await customer('/api/account')).body.orders;
+  assert.match(receipt.body.reference,/^SH-ORD-[0-9A-F]{16}$/);
+  assert.deepEqual((await owner('/api/admin/invoice/paid',{id:invoice.id,received:true})).body,receipt.body);
+  const account=(await customer('/api/account')).body;
+  let [order]=account.orders;
+  assert.equal(order.reference,receipt.body.reference);
+  assert.equal(order.invoice_reference,invoice.id);
+  assert.equal(account.invoices[0].order_reference,order.reference);
   assert.equal(order.amount,1170);
   assert.equal(order.coupon,'WELCOME10');
   assert.equal(order.country,'IE');
   assert.equal(order.status,'paid');
   assert.equal((await customer('/api/order/confirmation?order='+order.id)).body.order.amount,1170);
   assert.equal((await owner('/api/order/confirmation?order='+order.id)).status,404);
+  const publicOrder='/api/order/confirmation?order='+order.reference.toLowerCase();
+  assert.equal((await customer(publicOrder)).body.order.id,order.id);
+  assert.equal((await owner(publicOrder)).status,404);
+  assert.equal((await guest(publicOrder)).status,401);
+  for(const reference of [order.reference.toLowerCase(),invoice.id,signedIn.reference,order.id]) {
+    const found=(await owner(lookup(reference))).body;
+    assert.deepEqual(found.orders.map(row=>row.reference),[order.reference]);
+    assert.equal(found.orders[0].customer_reference,signedIn.reference);
+    assert.deepEqual(found.invoices.map(row=>row.order_reference),[order.reference]);
+  }
   assert.equal((await customer('/api/admin/activate',{id:order.id})).status,403);
   assert.equal((await owner('/api/admin/activate',{id:order.id,access:'javascript:alert(1)'})).status,400);
   assert.equal((await owner('/api/admin/activate',{id:order.id,access:'https://screen.example.test/setup',note:'Use the setup link.'})).status,200);
@@ -110,6 +195,18 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   const dashboard=(await owner('/api/admin')).body;
   assert.ok(dashboard.audit.some(entry=>entry.action==='invoice.payment-recorded'));
   assert.equal(dashboard.mail.length,5);
+  assert.equal(dashboard.users.find(user=>user.id===signedIn.id).reference,signedIn.reference);
+  const reader=new DatabaseSync(path,{readOnly:true});
+  try {
+    const mail=reader.prepare('SELECT subject,body FROM mail WHERE message_key=?');
+    assert.ok(mail.get('welcome:'+signedIn.id).body.includes('Customer ID: '+signedIn.reference));
+    const key='receipt:'+order.id, message=mail.get(key);
+    assert.ok(message.body.includes('Order reference: '+order.reference));
+    assert.ok(message.body.includes('Invoice reference: '+invoice.id));
+    const {html}=queuedMail({base:origin,key,subject:message.subject,text:message.body});
+    assert.ok(html.includes('href="'+origin+'/order-confirmation?order='+order.reference+'"'));
+    for(const type of ['active','refund']) assert.ok(mail.get(type+':'+order.id).body.includes(order.reference));
+  } finally {reader.close();}
   assert.equal((await customer('/api/bootstrap')).body.trialHours,72);
   assert.equal((await customer('/api/trial',{device:'Android',country:'IE',planId:'monthly'})).status,201);
   assert.equal((await customer('/api/trial',{device:'Android',country:'IE'})).status,409);
@@ -131,7 +228,13 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   assert.equal((await owner('/api/admin/settings',{...settings,whatsappEnabled:false,autoAnswers:false,trialHours:96})).status,200);
   assert.equal((await customer('/api/bootstrap')).body.invoiceAssistance,true);
   assert.equal((await customer('/api/bootstrap')).body.trialHours,96);
-  assert.equal((await customer('/api/invoices/request',selection)).body.whatsapp,'');
+  const repeatInvoice=(await customer('/api/invoices/request',selection)).body;
+  assert.equal(repeatInvoice.whatsapp,'');
+  assert.notEqual(repeatInvoice.id,invoice.id);
+  const repeatOrder=(await owner('/api/admin/invoice/paid',{id:repeatInvoice.id,received:true})).body;
+  assert.match(repeatOrder.reference,/^SH-ORD-[0-9A-F]{16}$/);
+  assert.notEqual(repeatOrder.reference,order.reference);
+  assert.equal((await owner(lookup(signedIn.reference))).body.orders.length,2);
   assert.equal((await owner('/api/admin/settings',{...settings,invoiceEnabled:false})).status,200);
   assert.equal((await customer('/api/invoices/request',selection)).status,503);
 });

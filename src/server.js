@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { openStore, transaction, expirationFrom, tursoSettings } from './store.js';
-import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget } from './services.js';
+import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget, mailCheckFailure } from './services.js';
 import { agentRequestText, agentSupport, answerSupport } from './support.js';
 import { createChat } from './chat.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
@@ -121,9 +121,13 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const budget=createMailBudget(db,dailyLimit);
   const reviews=createReviews(db);
   const chat=createChat(db);
-  const welcome=(id,name,email)=>queueMail(db,'welcome:'+id,email,'StreamHarbor TV: Welcome aboard',
-    'Hi '+name+',\nYour StreamHarbor TV account is ready. Browse passes, check compatible devices and manage orders from your account.\n'
-    +new URL('/account',base).href);
+  const confirmationUrl=(reference)=>new URL('/order-confirmation?order='+encodeURIComponent(reference),base).href;
+  async function welcome(id,name,email) {
+    const {reference}=await db.prepare('SELECT reference FROM customer_references WHERE user_id=?').get(id);
+    await queueMail(db,'welcome:'+id,email,'StreamHarbor TV: Welcome aboard',
+      'Hi '+name+',\nYour StreamHarbor TV account is ready. Browse passes, check compatible devices and manage orders from your account.\n'
+      +'Customer ID: '+reference+'\n'+new URL('/account',base).href);
+  }
   const emailAuth=createEmailAuth({db,smtp,budget,from:env.MAIL_FROM,base,requireOk,welcome});
   async function storeSettings() {
     const stored=Object.fromEntries((await db.prepare('SELECT key,value FROM store_settings').all()).map(row=>[row.key,row.value]));
@@ -182,8 +186,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
   }
   async function actor(req) {
     const token = cookieOf(req, 'yasir_session');
-    return token ? (await db.prepare(`SELECT u.id,u.name,u.email,u.role FROM sessions s JOIN users u ON u.id=s.user_id
-      WHERE s.token=? AND s.expires>?`).get(hash(token), Date.now())) : null;
+    return token ? (await db.prepare(`SELECT u.id,u.name,u.email,u.role,c.reference FROM sessions s JOIN users u ON u.id=s.user_id
+      JOIN customer_references c ON c.user_id=u.id WHERE s.token=? AND s.expires>?`).get(hash(token), Date.now())) : null;
   }
   async function login(res, id) {
     const token = secret();
@@ -191,7 +195,9 @@ export async function createApp({ env = process.env, path, workers = true, strip
     await db.prepare('INSERT INTO sessions(token,user_id,expires) VALUES (?,?,?)').run(hash(token),id,Date.now()+sessionLife*1000);
     cookie(res,'yasir_session',token,sessionLife,secure);
   }
-  const orderOf = async (id) => (await db.prepare("SELECT * FROM orders WHERE id=? AND mode IN ('stripe','support-invoice')").get(id));
+  const orderDetails=`SELECT o.*,r.reference,CASE WHEN o.mode='support-invoice' THEN o.payment_ref END AS invoice_reference
+    FROM orders o JOIN order_references r ON r.order_id=o.id WHERE o.mode IN ('stripe','support-invoice')`;
+  const orderOf=(id)=>db.prepare(orderDetails+' AND o.id=?').get(id);
   const userOf = async (id) => (await db.prepare('SELECT * FROM users WHERE id=?').get(id));
   const audit = async (user, action, subject) => (await db.prepare('INSERT INTO audit(actor,action,subject) VALUES (?,?,?)').run(user.email,action,subject));
   function requireUser(user) { requireOk(user,401,'Sign in to continue.'); }
@@ -244,15 +250,15 @@ export async function createApp({ env = process.env, path, workers = true, strip
         .run(reference,new Date().toISOString(),order.id));
       if (!state.changes) return;
       await queueMail(db,'receipt:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Order confirmed',
-        'Order '+order.id+'\nPass: '+order.plan_name+' ('+order.months+' month(s))\nAmount paid: EUR '+(order.amount/100).toFixed(2)
-        +'\nYour order is confirmed. Setup will appear after activation.\n'+new URL('/order-confirmation?order='+encodeURIComponent(order.id),base).href);
+        'Order reference: '+order.reference+'\nPass: '+order.plan_name+' ('+order.months+' month(s))\nAmount paid: EUR '+(order.amount/100).toFixed(2)
+        +'\nYour order is confirmed. Setup will appear after activation.\n'+confirmationUrl(order.reference));
     });
   }
   async function markFailed(order) {
     await transaction(db, async () => {
       if (!(await db.prepare("UPDATE orders SET status='failed' WHERE id=? AND status='pending'").run(order.id)).changes) return;
       await queueMail(db,'failed:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Payment not completed',
-        'Order ' + order.id + ' was not paid. Start a new checkout at ' + new URL('/#plans',base).href);
+        'Order reference: '+order.reference+'\nPayment was not completed. Choose a pass and prepare an invoice at '+new URL('/#plans',base).href);
     });
   }
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req,res) => {
@@ -466,20 +472,29 @@ export async function createApp({ env = process.env, path, workers = true, strip
       }
       if (get && route === '/api/account') {
         requireUser(user);
-        return json(res,{ user, trial:(await trialOf(user)), orders:(await db.prepare(`SELECT id,plan_name,months,amount,connections,status,created_at,paid_at,expires_at,
-          CASE WHEN status='active' AND expires_at>? THEN access_url END AS access_url,
-          CASE WHEN status='active' AND expires_at>? THEN setup_note END AS setup_note,
-          coalesce((SELECT code FROM order_discounts WHERE order_id=orders.id),
-            (SELECT coupon FROM invoice_requests WHERE orders.mode='support-invoice' AND id=orders.payment_ref)) AS coupon,
-          (SELECT country FROM order_regions WHERE order_id=orders.id) AS country
-          FROM orders WHERE user_id=? AND mode IN ('stripe','support-invoice') ORDER BY rowid DESC LIMIT 100`).all(new Date().toISOString(),new Date().toISOString(),user.id)),
-          invoices:await db.prepare("SELECT id,plan_name,months,amount,status,created_at FROM invoice_requests WHERE user_id=? ORDER BY rowid DESC LIMIT 25").all(user.id) });
+        const now=new Date().toISOString();
+        return json(res,{ user, trial:(await trialOf(user)), orders:(await db.prepare(`SELECT o.id,r.reference,
+          o.plan_name,o.months,o.amount,o.connections,o.status,o.created_at,o.paid_at,o.expires_at,
+          CASE WHEN o.status='active' AND o.expires_at>? THEN o.access_url END AS access_url,
+          CASE WHEN o.status='active' AND o.expires_at>? THEN o.setup_note END AS setup_note,
+          coalesce(d.code,i.coupon) AS coupon,i.id AS invoice_reference,regions.country
+          FROM orders o JOIN order_references r ON r.order_id=o.id
+          LEFT JOIN invoice_requests i ON o.mode='support-invoice' AND i.id=o.payment_ref AND i.user_id=o.user_id
+          LEFT JOIN order_discounts d ON d.order_id=o.id LEFT JOIN order_regions regions ON regions.order_id=o.id
+          WHERE o.user_id=? AND o.mode IN ('stripe','support-invoice') ORDER BY o.rowid DESC LIMIT 100`).all(now,now,user.id)),
+          invoices:await db.prepare(`SELECT i.id,i.plan_name,i.months,i.amount,i.status,i.created_at,r.reference AS order_reference
+            FROM invoice_requests i LEFT JOIN orders o ON o.mode='support-invoice' AND o.payment_ref=i.id AND o.user_id=i.user_id
+            LEFT JOIN order_references r ON r.order_id=o.id WHERE i.user_id=? ORDER BY i.rowid DESC LIMIT 25`).all(user.id) });
       }
       if (get && route === '/api/order/confirmation') {
         requireUser(user);
-        const order=(await orderOf(field(url.searchParams.get('order'),36)));
-        requireOk(order?.user_id===user.id,404,'This order was not found.');
-        return json(res,{order:{id:order.id,plan_id:order.plan_id,status:order.status,plan_name:order.plan_name,months:order.months,amount:order.amount,
+        const key=field(url.searchParams.get('order'),36);
+        requireOk(key && key.length<=36,404,'This order was not found.');
+        const order=await db.prepare(orderDetails+` AND o.user_id=? AND o.id IN
+          (?,(SELECT order_id FROM order_references WHERE reference=?))`).get(user.id,key,key.toUpperCase());
+        requireOk(order,404,'This order was not found.');
+        return json(res,{order:{id:order.id,reference:order.reference,invoice_reference:order.invoice_reference,
+          plan_id:order.plan_id,status:order.status,plan_name:order.plan_name,months:order.months,amount:order.amount,
           created_at:order.created_at,paid_at:order.paid_at,expires_at:order.expires_at}});
       }
       if (post && route === '/api/account') {
@@ -533,7 +548,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
           await db.prepare(`INSERT INTO invoice_requests(id,user_id,plan_id,plan_name,months,connections,country,coupon,amount)
             VALUES (?,?,?,?,?,?,?,?,?)`).run(id,user.id,plan.id,plan.name,plan.months,plan.connections,body.country,code,total);
           await queueMail(db,'invoice:'+id,user.email,'StreamHarbor TV: Invoice request received',
-            'We received your invoice request.\nReference: '+id+'\nPass: '+plan.name+' ('+plan.months+' month(s))\nQuoted total: EUR '
+            'We received your invoice request.\nInvoice reference: '+id+'\nPass: '+plan.name+' ('+plan.months+' month(s))\nQuoted total: EUR '
             +(total/100).toFixed(2)+'\nNo payment has been taken. Continue with your reference in Live Chat or WhatsApp.');
           return id;
         }));
@@ -602,19 +617,23 @@ export async function createApp({ env = process.env, path, workers = true, strip
       }
       if (get && route === '/api/admin/integrations') {
         requireOwner(user);
+        limit(req,'integration-check',12);
+        const checkMail=smtp?.checkDelivery?()=>smtp.checkDelivery():smtp?.verify?()=>smtp.verify():null;
         const [database,mail,settings]=await Promise.allSettled([
-          db.prepare('SELECT 1 AS ready').get(),smtp?.verify?Promise.resolve().then(()=>smtp.verify()):undefined,storeSettings(),
+          db.prepare('SELECT 1 AS ready').get(),checkMail?Promise.resolve().then(checkMail):undefined,storeSettings(),
         ]);
         const whatsapp=settings.status==='fulfilled' && settings.value.whatsappEnabled && settings.value.whatsappNumber;
-        const mailState=!smtp?'unconfigured':!smtp.verify?'configured':mail.status==='fulfilled'?'connected':'unavailable';
-        const mailReason=mail.status==='rejected' && /^BREVO_HTTP_\d{3}(?:_[A-Z0-9_]+)?$/.test(mail.reason?.code)
-          ?' Provider code: '+mail.reason.code+'.':'';
+        const mailState=!smtp?'unconfigured':!checkMail?'configured':mail.status==='fulfilled'?'connected':'unavailable';
+        const mailDetail=mail.status==='rejected'?mailCheckFailure(mail.reason)
+          :smtp?.checkDelivery?'Brevo accepted a sandbox request using the configured sender. No email was sent.'
+          :smtp?.verify?'SMTP authentication check passed. No email was sent.'
+          :smtp?'The provider is configured but has no connection check.':'Set BREVO_API_KEY or SMTP_URL, and MAIL_FROM.';
         return json(res,{checks:[
           {label:cloud?'Turso database':'SQLite database',state:database.status==='fulfilled' && database.value.ready===1?'connected':'unavailable',
             detail:cloud?'Database read check on the configured Turso connection.':'Database read check on the local store.',
             ...(cloud?{url:'https://turso.tech/app'}:{})},
           {label:env.BREVO_API_KEY?'Brevo email':'Transactional email',state:mailState,
-            detail:mailState==='unavailable'?'The provider did not confirm authentication. Check the credentials and permissions.'+mailReason:'Provider authentication check; no email sent.',
+            detail:mailDetail,
             ...(env.BREVO_API_KEY?{url:'https://app.brevo.com/'}:{})},
           {label:'Google sign-in',state:google?'configured':'unconfigured',
             detail:google?'Callback: '+google.redirect:'No Google OAuth client configured.',url:'https://console.cloud.google.com/'},
@@ -632,6 +651,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
       if (get && route === '/api/admin') {
         requireStaff(user);
         const owner=user.role==='owner';
+        const lookup=field(url.searchParams.get('reference'),36), reference=lookup.toUpperCase();
+        requireOk(lookup.length<=36,400,'Enter a reference up to 36 characters.');
         const stats = (await db.prepare(`SELECT (SELECT count(*) FROM users WHERE role='customer') AS customers,
           count(CASE WHEN status='paid' THEN 1 END) AS waiting,
           count(CASE WHEN status='active' AND expires_at>? THEN 1 END) AS active,
@@ -649,17 +670,29 @@ export async function createApp({ env = process.env, path, workers = true, strip
         return json(res,{ stats, user, overview:{ pendingTrials,openChats,openInvoices,orderActivity },trialHours:settings.trialHours,
           settings:owner?settings:null,
           emailUsage:owner?{...(await budget.status()),configured:Boolean(smtp)}:null,
-          invoices:(await db.prepare(`SELECT i.*,u.name,u.email,o.id AS order_id FROM invoice_requests i JOIN users u ON u.id=i.user_id
+          invoices:(await db.prepare(`SELECT i.*,u.name,u.email,o.id AS order_id,r.reference AS order_reference
+            FROM invoice_requests i JOIN users u ON u.id=i.user_id
             LEFT JOIN orders o ON o.mode='support-invoice' AND o.payment_ref=i.id
-            ORDER BY i.rowid DESC LIMIT 100`).all()),
-          orders:(await db.prepare(`SELECT orders.id,orders.plan_name,orders.months,orders.amount,orders.status,orders.created_at,
-            orders.expires_at,orders.mode,users.email,users.name,order_discounts.code AS coupon FROM orders JOIN users ON users.id=orders.user_id
-            LEFT JOIN order_discounts ON order_discounts.order_id=orders.id WHERE orders.mode IN ('stripe','support-invoice') ORDER BY orders.rowid DESC LIMIT 100`).all()),
+            LEFT JOIN order_references r ON r.order_id=o.id
+            ${lookup?`WHERE i.id=? OR r.reference=? OR o.id=?
+              OR i.user_id=(SELECT user_id FROM customer_references WHERE reference=?)`:''}
+            ORDER BY i.rowid DESC LIMIT 100`).all(...(lookup?[reference,reference,lookup,reference]:[]))),
+          orders:(await db.prepare(`SELECT o.id,r.reference,o.plan_name,o.months,o.amount,o.status,o.created_at,o.expires_at,o.mode,
+            u.email,u.name,c.reference AS customer_reference,i.id AS invoice_reference,coalesce(d.code,i.coupon) AS coupon
+            FROM orders o JOIN users u ON u.id=o.user_id JOIN order_references r ON r.order_id=o.id
+            JOIN customer_references c ON c.user_id=u.id LEFT JOIN order_discounts d ON d.order_id=o.id
+            LEFT JOIN invoice_requests i ON o.mode='support-invoice' AND o.payment_ref=i.id
+            WHERE o.mode IN ('stripe','support-invoice')
+            ${lookup?`AND (o.id IN (?,(SELECT order_id FROM order_references WHERE reference=?))
+              OR (o.mode='support-invoice' AND o.payment_ref=?)
+              OR o.user_id=(SELECT user_id FROM customer_references WHERE reference=?))`:''}
+            ORDER BY o.rowid DESC LIMIT 100`).all(...(lookup?[lookup,reference,reference,reference]:[]))),
           threads:await chat.threads(),
           plans:owner ? (await db.prepare('SELECT * FROM plans ORDER BY months').all()) : [],
           coupons:owner ? (await db.prepare(`SELECT coupons.*, (SELECT count(*) FROM order_discounts d JOIN orders o ON o.id=d.order_id
             WHERE d.code=coupons.code AND o.status IN ('paid','active','refunded')) AS redeemed FROM coupons ORDER BY rowid DESC LIMIT 200`).all()) : [],
-          users:owner ? (await db.prepare('SELECT id,name,email,role,created_at FROM users ORDER BY rowid DESC LIMIT 100').all()) : [],
+          users:owner ? (await db.prepare(`SELECT u.id,u.name,u.email,u.role,u.created_at,c.reference FROM users u
+            JOIN customer_references c ON c.user_id=u.id ORDER BY u.rowid DESC LIMIT 100`).all()) : [],
           trials:(await db.prepare(`SELECT trials.user_id,trials.status,trials.device,trials.country,trials.expires_at,trials.created_at,users.name,users.email,trial_plans.plan_name
             FROM trials JOIN users ON users.id=trials.user_id LEFT JOIN trial_plans ON trial_plans.user_id=trials.user_id ORDER BY trials.rowid DESC LIMIT 100`).all()),
           audit:owner ? (await db.prepare('SELECT actor,action,subject,created_at FROM audit ORDER BY id DESC LIMIT 100').all()) : [],
@@ -708,7 +741,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
             .run(expires,access || null,note || null,order.id);
           await audit(user,'order.activated',order.id);
           await queueMail(db,'active:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Your pass is active',
-            'View your device setup instructions at '+new URL('/account',base).href+'. Your access expires on '+expires.slice(0,10)+'.');
+            'Order reference: '+order.reference+'\nView your device setup instructions at '+new URL('/account',base).href
+              +'. Your access expires on '+expires.slice(0,10)+'.');
         });
         return json(res,{ ok:true });
       }
@@ -740,7 +774,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
         await transaction(db,async ()=>{
           if (!(await db.prepare("UPDATE orders SET status='refunded',access_url=NULL,setup_note=NULL WHERE id=? AND status IN ('paid','active')").run(order.id)).changes) return;
           await audit(user,'order.refunded',order.id);
-          await queueMail(db,'refund:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Order refunded','Your order '+order.id+' was refunded.');
+          await queueMail(db,'refund:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Order refunded',
+            'Order reference: '+order.reference+'\nYour order was refunded.');
         });
         return json(res,{ ok:true });
       }
@@ -790,11 +825,12 @@ export async function createApp({ env = process.env, path, workers = true, strip
         requireOwner(user);
         const {id,received}=await requestBody(req);
         requireOk(typeof id==='string' && /^INV-[0-9A-F]{12}$/.test(id) && received===true,400,'Confirm receipt of the offline payment.');
-        const orderId=await transaction(db,async()=>{
+        const receipt=await transaction(db,async()=>{
           const invoice=await db.prepare('SELECT i.*,u.email FROM invoice_requests i JOIN users u ON u.id=i.user_id WHERE i.id=?').get(id);
           requireOk(invoice,404,'Invoice request not found.');
-          const existing=await db.prepare("SELECT id FROM orders WHERE mode='support-invoice' AND payment_ref=?").get(id);
-          if(existing) return existing.id;
+          const existing=await db.prepare(`SELECT o.id AS orderId,r.reference FROM orders o
+            JOIN order_references r ON r.order_id=o.id WHERE o.mode='support-invoice' AND o.payment_ref=?`).get(id);
+          if(existing) return existing;
           requireOk(invoice.status!=='closed',409,'Reopen this invoice request before recording payment.');
           const order=randomUUID();
           await db.prepare("INSERT INTO orders(id,user_id,plan_id,plan_name,months,amount,connections,mode,status,payment_ref,paid_at) VALUES (?,?,?,?,?,?,?,'support-invoice','paid',?,?)")
@@ -802,12 +838,13 @@ export async function createApp({ env = process.env, path, workers = true, strip
           await db.prepare('INSERT INTO order_regions(order_id,country) VALUES (?,?)').run(order,invoice.country);
           await db.prepare("UPDATE invoice_requests SET status='closed' WHERE id=?").run(id);
           await audit(user,'invoice.payment-recorded',id);
+          const {reference}=await db.prepare('SELECT reference FROM order_references WHERE order_id=?').get(order);
           await queueMail(db,'receipt:'+order,invoice.email,'StreamHarbor TV: Payment confirmed',
-            'We recorded payment for your invoice.\nInvoice: '+id+'\nPass: '+invoice.plan_name+'\nAmount paid: EUR '+(invoice.amount/100).toFixed(2)
-            +'\nYour device setup will appear after activation.\n'+new URL('/order-confirmation?order='+encodeURIComponent(order),base).href);
-          return order;
+            'We recorded payment for your invoice.\nOrder reference: '+reference+'\nInvoice reference: '+id+'\nPass: '+invoice.plan_name
+            +'\nAmount paid: EUR '+(invoice.amount/100).toFixed(2)+'\nYour device setup will appear after activation.\n'+confirmationUrl(reference));
+          return {orderId:order,reference};
         });
-        return json(res,{orderId});
+        return json(res,receipt);
       }
       if(post && route==='/api/admin/invoice') {
         requireStaff(user);
