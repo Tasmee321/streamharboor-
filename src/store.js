@@ -51,6 +51,13 @@ const schema=`
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS trial_plans(user_id TEXT PRIMARY KEY REFERENCES trials(user_id) ON DELETE CASCADE,
       plan_id TEXT NOT NULL REFERENCES plans(id),plan_name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS customer_reviews(
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      display_name TEXT NOT NULL,rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),body TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('pending','published','hidden','withdrawn')),
+      revision INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,published_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS reviews_public ON customer_reviews(state,published_at);
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS mail(id INTEGER PRIMARY KEY, message_key TEXT UNIQUE NOT NULL, recipient TEXT NOT NULL,

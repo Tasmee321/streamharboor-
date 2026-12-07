@@ -2,6 +2,7 @@ import { api, safe, t, translate, toMoney, currentLanguage, languagePreference, 
 import { cartPass, setCart, updateCart, renderSitePage, sitePageTitles, whatsappHref, whatsappButton } from './site-pages.js';
 import { createAuthView } from './auth.js';
 import { mountWhatsApp } from './whatsapp.js';
+import { mountStoreMenu } from './store-menu.js';
 
 const $=(selector)=>document.querySelector(selector);
 const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
@@ -265,27 +266,73 @@ async function confirmationPage(attempt=0) {
   if(refresh) refresh.onclick=()=>{clearTimeout(orderTimer);confirmationPage().catch(showFatal);};
   if(order.status==='pending' && attempt<8) orderTimer=setTimeout(()=>confirmationPage(attempt+1).catch(showFatal),4000);
 }
+const accountSections=new Set(['#orders','#settings','#review']);
+function focusAccountSection() {
+  if(locationPath!=='/account' || !accountSections.has(location.hash)) return;
+  const target=document.getElementById(location.hash.slice(1));
+  if (!target) return;
+  target.scrollIntoView({block:'start'});
+  target.focus({preventScroll:true});
+}
+window.addEventListener('hashchange',focusAccountSection);
+function customerReview({review,eligible}) {
+  const current=review && review.state!=='withdrawn'?review:null;
+  const states={pending:'reviewPending',published:'reviewPublished',hidden:'reviewHidden'};
+  return '<h2>'+label('writeReview')+'</h2>'
+    +(current?'<p class="notice">'+label(states[current.state])+'</p>':'')
+    +(eligible?'<p class="muted">'+label('reviewPermission')+'</p><form class="stack" id="review-form">'
+      +'<label>'+label('reviewPublicName')+'<input name="name" maxlength="40" minlength="2" required value="'+safe(current?.display_name)+'"></label>'
+      +'<label>'+label('reviewRating')+'<select class="control" name="rating" required><option value="">'+label('reviewRating')+'</option>'
+      +[5,4,3,2,1].map(n=>'<option value="'+n+'"'+(current?.rating===n?' selected':'')+'>'+n+' / 5</option>').join('')
+      +'</select></label><label>'+label('reviewComment')+'<textarea name="body" maxlength="500" minlength="20" rows="4" required>'+safe(current?.body)+'</textarea></label>'
+      +'<label class="check-label"><input type="checkbox" name="consent" required>'+label('reviewConsent')+'</label>'
+      +result+'<button type="submit" class="button">'+label('reviewSubmit')+'</button></form>':note(t('reviewEligibility')))
+    +(current?'<button type="button" class="button button-small button-outline" id="withdraw-review">'+label('reviewWithdraw')+'</button>':'')
+    +'<p class="status-text" role="status" id="review-result"></p>';
+}
+function mountCustomerReview(data) {
+  const panel=$('#review');
+  panel.innerHTML=customerReview(data);
+  onSubmit('#review-form',async values=>{
+    const next=await api('/api/account/review',{name:values.get('name'),rating:Number(values.get('rating')),body:values.get('body'),consent:values.has('consent')});
+    mountCustomerReview({...data,...next});
+    $('#review-result').textContent=t('reviewPending');
+  });
+  const withdraw=$('#withdraw-review');
+  if (withdraw) withdraw.onclick=async()=>{
+    if(!confirm(t('reviewWithdrawConfirm'))) return;
+    withdraw.disabled=true;
+    try { const next=await api('/api/account/review',{action:'withdraw'});mountCustomerReview({...data,...next});$('#review-result').textContent=t('reviewWithdrawn'); }
+    catch(error) { $('#review-result').textContent=error.message; }
+    finally { withdraw.disabled=false; }
+  };
+}
 async function account() {
   if(!boot.user) return authBox();
-  const current=await api('/api/account');
+  const [current,review]=await Promise.all([
+    api('/api/account'),boot.user.role==='customer'?api('/api/account/review').catch(()=>null):null,
+  ]);
   const payment=query.get('payment');
   root.innerHTML=title(t('myAccount'),'STREAMHARBOR TV','Welcome, '+current.user.name+'.')
     +(payment==='received'?note('Returned from checkout. Payment status updates after confirmation from Stripe.'):'')
-    +'<div class="portal-grid account-grid"><section class="panel stack"><div class="order-head"><h2>'
+    +'<div class="portal-grid account-grid"><section class="panel stack" id="orders" tabindex="-1"><div class="order-head"><h2>'
     +label('orders')+'</h2><a class="button button-small" href="/#plans">'+label('getPass')+'</a></div><div class="order-list">'
     +(current.orders.length?current.orders.map(orderCard).join(''):note('No passes yet. Explore the store to choose your first pass.'))
     +'</div>'+(current.invoices.length?'<div class="invoice-history stack"><h2>'+label('invoiceHistory')+'</h2>'
       +current.invoices.map(invoice=>'<article class="order-card"><div class="order-head"><strong>'+safe(invoice.plan_name)+'</strong>'+status(invoice.status)+'</div>'
         +'<p class="muted">'+safe(invoice.id)+' · '+safe(toMoney(invoice.amount))+'</p>'
         +(invoice.status!=='closed'?'<a class="member-link" href="/?chat=1&amp;invoice='+encodeURIComponent(invoice.id)+'">'+label('invoiceChat')+'</a>':'')+'</article>').join('')+'</div>':'')
-    +'</section><aside class="panel stack"><h2>'+label('settings')+'</h2><form class="stack" id="profile">'
+    +'</section><aside class="panel stack" id="settings" tabindex="-1"><h2>'+label('settings')+'</h2><form class="stack" id="profile">'
     +'<label>'+label('displayName')+'<input name="name" value="'+safe(current.user.name)+'" maxlength="80" required></label>'
     +'<p class="muted">'+safe(current.user.email)+'</p>'+result+'<button class="button button-outline" type="submit">'+label('save')+'</button></form>'
     +'<div class="portal-links"><a class="button button-small button-outline" href="/?chat=1">'+label('support')+'</a>'
     +'<a class="button button-small button-outline" href="/trial">'+label('freeTrial')+'</a><a class="button button-small button-outline" href="/help">'+label('helpGuides')+'</a>'
     +(current.user.role!=='customer'?'<a class="button button-small" href="/tv/admin">Admin workspace</a>':'')
-    +'</div></aside></div>';
+    +'</div></aside></div>'
+    +(boot.user.role==='customer'?'<section class="panel stack account-review" id="review" tabindex="-1">'+(review?'':note(t('reviewsUnavailable')))+'</section>':'');
   onSubmit('#profile',async(values,form)=>{await api('/api/account',{name:values.get('name')});feedback(form,'Profile saved.',true);});
+  if (review) mountCustomerReview(review);
+  focusAccountSection();
 }
 const devices=['Smart TV','Fire TV','Android','iOS','Windows','macOS','Other'];
 async function trialPage() {
@@ -523,7 +570,7 @@ async function staff() {
   admin=await api('/api/admin');
   clearInterval(threadTimer);messagesKey=undefined;
   const owner=admin.user.role==='owner';
-  const tabs=['Overview','Orders','Trials','Invoices','Support',...(owner?['Plans','Coupons','Accounts','Settings','Integrations','Email','Audit']:[])];
+  const tabs=['Overview','Orders','Trials','Invoices','Support',...(owner?['Reviews','Plans','Coupons','Accounts','Settings','Integrations','Email','Audit']:[])];
   if(!tabs.includes(activeTab)) activeTab='Overview';
   const stats=[['Customers',admin.stats.customers],['Awaiting setup',admin.stats.waiting],['Active passes',admin.stats.active],['Recorded revenue',toMoney(admin.stats.collected)]];
   const content={
@@ -533,6 +580,10 @@ async function staff() {
     Invoices:adminInvoices,
     Support:adminInbox,
     Plans:()=>'<div class="admin-plans">'+planEdit()+admin.plans.map(planEdit).join('')+'</div>',
+    Reviews:()=>'<section class="panel stack"><div class="order-head"><div><h2>Customer reviews</h2>'
+      +'<p class="muted">Reviews stay private until approved. Hiding a review removes it from the homepage.</p></div>'
+      +'<button type="button" id="review-queue-refresh" class="button button-small button-outline">Refresh reviews</button></div>'
+      +'<p id="review-queue-status" role="status" class="status-text"></p><div id="review-queue" class="admin-review-list"></div></section>',
     Settings:supportSettings,
     Integrations:()=>'<section class="panel stack"><div class="order-head"><div><h2>Integration status</h2>'
       +'<p class="muted">Connection checks never send email, create payments or expose credentials.</p></div>'
@@ -639,6 +690,36 @@ async function staff() {
     await syncThread();
     threadTimer=setInterval(syncThread,3000);
   }
+  if(activeTab==='Reviews'){
+    const panel=$('#review-queue'), refresh=$('#review-queue-refresh'), feedback=$('#review-queue-status');
+    async function listReviews(){
+      refresh.disabled=true;
+      try {
+        const {reviews}=await api('/api/admin/reviews');
+        if(!panel.isConnected) return;
+        panel.innerHTML=reviews.length?reviews.map(review=>'<article class="integration-card"><div><h3>'+safe(review.display_name)
+          +'</h3><span class="status-pill '+(review.state==='published'?'good':review.state==='pending'?'warn':'')+'">'+safe(review.state)+'</span></div>'
+          +'<p><b>'+review.rating+'/5</b> · '+safe(day(review.updated_at))+'</p><p class="review-quote">'+safe(review.body)+'</p><div class="portal-links">'
+          +(review.state==='published'?'':tinyButton('Publish','publish-review',review.id))
+          +(review.state==='hidden'?'':tinyButton('Hide','hide-review',review.id))+'</div></article>').join(''):note('No customer reviews yet.');
+        for (const button of panel.querySelectorAll('[data-publish-review],[data-hide-review]')) button.onclick=async()=>{
+          const id=button.dataset.publishReview || button.dataset.hideReview;
+          const revision=reviews.find(review=>review.id===id).revision;
+          button.disabled=true;
+          feedback.textContent='';
+          try {
+            await api('/api/admin/reviews',{id,revision,state:button.dataset.publishReview?'published':'hidden'});
+            feedback.textContent=button.dataset.publishReview?'Review published.':'Review hidden.';
+            await listReviews();
+          } catch(error) { feedback.textContent=error.message; }
+          finally { button.disabled=false; }
+        };
+      } catch(error) { if(panel.isConnected) feedback.textContent=error.message; }
+      finally { refresh.disabled=false; }
+    }
+    refresh.onclick=listReviews;
+    await listReviews();
+  }
   if(activeTab==='Integrations'){
     const cards=$('#integration-cards'), refresh=$('#refresh-integrations');
     async function statusCheck() {
@@ -659,6 +740,7 @@ async function staff() {
 }
 async function render() {
   translate();
+  mountStoreMenu(boot.user);
   if(locationPath!=='/tv/admin') mountWhatsApp(boot.whatsapp);
   clearTimeout(orderTimer);
   updateCart();
@@ -677,4 +759,5 @@ async function render() {
   else await account();
 }
 $('#logout').onclick=async()=>{try{await api('/api/logout',{});location.assign('/');}catch(error){showFatal(error);}};
+mountStoreMenu();
 try { boot=await api('/api/bootstrap');setTrialHours(boot.trialHours);selectedCountry=preferredCountry(boot.regions);await render();if(locationPath==='/checkout') loadRegionRate(); } catch(error) { showFatal(error); }

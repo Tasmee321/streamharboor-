@@ -1,6 +1,7 @@
 import { api, t, translate, setLanguage, currentLanguage, languagePreference, toMoney, duration, streams, planName, safe, preferredCountry, regionRate, estimate, setTrialHours } from './i18n.js';
 import { cartPass, setCart, updateCart, whatsappHref } from './site-pages.js';
 import { mountWhatsApp } from './whatsapp.js';
+import { mountStoreMenu } from './store-menu.js';
 
 const $ = (selector) => document.querySelector(selector);
 const icon = (name) => '<svg aria-hidden="true" class="icon"><use href="#i-'+name+'"/></svg>';
@@ -52,12 +53,14 @@ for(const button of document.querySelectorAll('[data-scene-button]')) button.onc
   billboard.scrollIntoView({block:'start'});
 };
 const guidanceByDevice={smart:'guideSmart',fire:'guideFire',mobile:'guideMobile',desktop:'guideDesktop'};
+const guideLinks={smart:'/help#smart',fire:'/help#fire',mobile:'/devices',desktop:'/help#desktop'};
 const picker=$('#device-picker');
 function setDevice(value) {
   if(!Object.hasOwn(guidanceByDevice,value)) return;
   picker.value=value;
   $('#device-guidance').dataset.t=guidanceByDevice[value];
   $('#device-guidance').textContent=t(guidanceByDevice[value]);
+  $('#selected-device-guide').href=guideLinks[value];
 }
 picker.onchange=()=>setDevice(picker.value);
 for(const link of document.querySelectorAll('[data-device-jump]')) link.onclick=()=>setDevice(link.dataset.deviceJump);
@@ -102,7 +105,7 @@ function openPlan(id) {
   planDialog.showModal();
 }
 planGrid.addEventListener('click',event=>{
-  const card=event.target.closest('[data-pass-card]');
+  const card=event.target.closest('button[data-open-plan]')?.closest('[data-pass-card]');
   if(card) openPlan(card.dataset.passCard);
 });
 $('#plan-close').onclick=()=>planDialog.close();
@@ -129,7 +132,7 @@ function renderPlans() {
       +'</h3><p class="amount">'+safe(price)+'</p>'+(converted?'<p class="local-amount">'+safe(t('approxPrice')+' '+converted)+'</p>':'')+'<p class="plan-desc">'+safe(terms)
       +'</p><ul class="plan-features">'+features.map(v=>'<li>'+icon('check')+safe(v)+'</li>').join('')
       +(savings>0?'<li class="plan-saving">'+icon('check')+safe(t('savings').replace('{percent}',String(savings)))+'</li>':'')
-      +'</ul><button type="button" aria-haspopup="dialog" aria-label="'+safe(t('viewPlan')+' · '+planName(plan))+'" class="button'+(best?'':' button-outline')+'">'
+      +'</ul><button type="button" data-open-plan aria-haspopup="dialog" aria-label="'+safe(t('viewPlan')+' · '+planName(plan))+'" class="button'+(best?'':' button-outline')+'">'
       +safe(t('viewPlan'))+icon('arrow')+'</button><a class="member-link trial-link" href="/trial?plan='+encodeURIComponent(plan.id)+'">'+safe(t('planTrial'))+'</a></article>';
   }).join('');
   compareTable(featured);
@@ -137,6 +140,7 @@ function renderPlans() {
 function applyLanguage() {
   translate();
   mountWhatsApp(whatsapp);
+  mountStoreMenu(user);
   for(const link of document.querySelectorAll('[data-account-link]')){
     link.dataset.t=user?'myAccount':'signIn';
     link.textContent=t(link.dataset.t);
@@ -167,11 +171,6 @@ $('#pricing-country').onchange=event=>{
 $('#language').value=languagePreference();
 $('#language').addEventListener('change',event=>{setLanguage(event.target.value);applyLanguage();});
 $('#year').textContent=new Date().getFullYear();
-const menu=$('#menu-button'), nav=$('#site-nav');
-function toggleMenu(open) { nav.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open)); }
-menu.onclick=()=>toggleMenu(menu.getAttribute('aria-expanded')!=='true');
-nav.addEventListener('click',event=>{if(event.target.closest('a')) toggleMenu(false);});
-document.addEventListener('keydown',event=>{if(event.key==='Escape'&&menu.getAttribute('aria-expanded')==='true'){toggleMenu(false);menu.focus();}});
 let poll, lastMessages=[], lastChatId=undefined, reading=false, lastSeen=0;
 const dialog=$('#chat-dialog'), messages=$('#messages');
 function chatView(mode) {

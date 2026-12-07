@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#100e13">
+  <meta name="theme-color" content="#11151c">
   <meta name="description" content="StreamHarbor TV offers one-time IPTV passes for compatible smart TVs, streaming devices, phones and computers. Compare plans and get device setup help.">
   <meta property="og:title" content="StreamHarbor TV — Big nights. Bigger screens.">
   <meta property="og:description" content="One flexible TV pass for the screens you already love.">
@@ -27,6 +27,7 @@
     <symbol id="i-box" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 13h.01m4 0h.01m4 0h2"/></symbol>
     <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 16V5h14v11M3 16h18l-1 3H4z"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.8 7.5H9l-4 2v-4a7 7 0 0 1-2-5.5A7.8 7.8 0 0 1 11 4h1a7.8 7.8 0 0 1 8 7.5zM8 11h.01m3.5 0h.01m3.5 0h.01"/></symbol>
+    <symbol id="i-whatsapp" viewBox="0 0 24 24"><path d="M20.7 11.8a8.6 8.6 0 0 1-12.8 7.5l-4.5 1.2 1.2-4.4a8.6 8.6 0 1 1 16.1-4.3Z"/><path fill="currentColor" stroke="none" d="M8.7 7.6c-.7 0-1.4.7-1.4 1.6 0 2.6 3.8 6.4 6.5 6.4.9 0 1.6-.7 1.6-1.4v-.6l-2.1-1.1-.8.9c-1.2-.5-2.3-1.6-2.8-2.8l.9-.8-1.1-2.1-.8-.1Z"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="9" rx="2"/><path d="M8 11V8a4 4 0 1 1 8 0v3"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
@@ -42,7 +43,7 @@
       <nav id="site-nav" class="site-nav" aria-label="Main navigation">
         <a href="#experience" data-t="navExperience">Experience</a>
         <a href="/plans" data-t="navPlans">Plans</a>
-        <a href="/devices" data-t="navSetup">Device setup</a>
+        <a href="#setup" data-t="navSetup">Device setup</a>
         <a href="/faq" data-t="navHelp">Help</a>
         <a class="mobile-account" href="/account" data-account-link data-t="signIn">Sign in</a>
       </nav>
@@ -52,7 +53,7 @@
         </label>
         <a class="sign-in" id="account-link" href="/account" data-account-link data-t="signIn">Sign in</a>
         <a class="cart-nav" href="/cart" data-label="cart" aria-label="Cart"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.5 11.5h11l2-8.5H6"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg><span data-cart-count hidden>1</span></a>
-        <button id="menu-button" class="menu-button" type="button" aria-controls="site-nav" aria-expanded="false" aria-label="Toggle menu"><span></span><span></span></button>
+        <button id="menu-button" class="menu-button site-menu-toggle" type="button" aria-controls="store-drawer" aria-haspopup="dialog" aria-expanded="false" aria-label="Open menu" data-label="openStoreMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M10 17h10"/></svg></button>
       </div>
     </div>
   </header>
@@ -167,8 +168,16 @@
             <option value="smart">Smart TV</option><option value="fire">Fire TV</option><option value="mobile">Android &amp; iOS</option><option value="desktop">Windows &amp; macOS</option>
           </select>
           <p id="device-guidance" role="status" data-t="guideSmart">Check your TV model and region’s app store for a player your provider supports. Once your pass is active, follow the setup instructions in your account.</p>
-          <div class="portal-links"><a class="button button-outline" href="/help" data-t="helpGuides">View setup guides</a><button class="button button-outline" type="button" data-chat-open><svg class="icon"><use href="#i-chat"/></svg><span data-t="getSetupHelp">Ask about compatibility</span></button></div>
+          <div class="portal-links"><a class="button button-outline" id="selected-device-guide" href="/help#smart" data-t="helpGuides">View setup guides</a><button class="button button-outline" type="button" data-chat-open><svg class="icon"><use href="#i-chat"/></svg><span data-t="getSetupHelp">Ask about compatibility</span></button></div>
         </div>
+      </div>
+    </section>
+    <section class="section wrap pass-primer" aria-labelledby="pass-primer-heading">
+      <div class="primer-intro"><p class="eyebrow section-index" data-t="passPrimerLabel">THE STREAMHARBOR PASS</p><h2 id="pass-primer-heading" data-t="passPrimerTitle">Know what comes with your pass.</h2><p data-t="passPrimerIntro">Review the setup, billing and support options before you pick a duration.</p></div>
+      <div class="primer-grid">
+        <article><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><h3 data-t="primerBillingTitle">One payment, no renewal</h3><p data-t="primerBillingBody">See the full EUR quote before talking to our team. Prepare an invoice in Live Chat or WhatsApp.</p><a href="/billing" data-t="billingGuide">Invoice and billing guide</a></article>
+        <article><svg class="icon" aria-hidden="true"><use href="#i-tv"/></svg><h3 data-t="primerDeviceTitle">Start with the device you own</h3><p data-t="primerDeviceBody">Check that your screen and player are compatible. Setup instructions appear in your account after activation.</p><a href="/streaming-checklist" data-t="checklistPage">Streaming checklist</a></article>
+        <article><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><h3 data-t="primerSupportTitle">Ask before you commit</h3><p data-t="primerSupportBody">Ask about a device or regional programming, or request a free trial before buying a pass.</p><a href="/trial" data-t="requestTrial">Request free trial</a></article>
       </div>
     </section>
     <section class="section faq wrap" id="faq">
@@ -180,6 +189,11 @@
         <details><summary data-t="faq4q">Where do I see my order?</summary><p data-t="faq4a">Sign in using the account you used at checkout. Your order status and setup instructions are visible there.</p></details>
         <details><summary data-t="faq5q">Is the catalog the same everywhere?</summary><p data-t="faq5a">No. Programming and availability depend on your region and pass. Ask support about specific categories before buying.</p></details>
       </div>
+    </section>
+    <section class="section wrap reviews-section" id="customer-reviews" aria-labelledby="customer-reviews-title">
+      <div class="section-head"><div><p class="eyebrow section-index" data-t="reviewsKicker">FROM STREAMHARBOR MEMBERS</p><h2 id="customer-reviews-title" data-t="reviewsTitle">Customer reviews</h2></div><p data-t="reviewsIntro">Feedback from customers who have used a pass or activated a trial, shared with their permission.</p></div>
+      <div class="customer-review-grid"><!-- customer reviews --></div>
+      <a class="button button-outline reviews-link" href="/account#review" data-t="writeReview">Write a review</a>
     </section>
     <section class="section wrap member-guide" aria-labelledby="watch-ready">
       <div class="section-head"><div><p class="eyebrow section-index">05 / <span data-t="memberAccess">Member access</span></p><h2 id="watch-ready" data-t="watchReady">Ready for your first watch?</h2></div><p data-t="guideIntro">Check your device, review your quote and know what happens after you request a pass.</p></div>
@@ -195,7 +209,7 @@
     <div class="wrap footer-columns">
       <div><a class="brand" href="/" aria-label="StreamHarbor TV home"><img src="/mark.svg" width="32" height="32" alt=""><span>streamharbor<span class="brand-tv">TV</span></span></a><p>© <span id="year">2026</span> StreamHarbor TV</p></div>
       <nav aria-label="Explore"><a href="/plans" data-t="navPlans">Plans</a><a href="/how-it-works" data-t="howPage">How it works</a><a href="/trial" data-t="freeTrial">Free trial</a><a href="/regions" data-t="regionLineup">Countries &amp; lineup</a></nav>
-      <nav aria-label="Support"><a href="/account" data-t="myAccount">My account</a><a href="/devices" data-t="devicesPage">Compatible devices</a><a href="/faq" data-t="faqPage">FAQ</a><a href="/contact" data-t="contactPage">Contact support</a><a data-whatsapp target="_blank" rel="noopener noreferrer" data-t="whatsapp" hidden>WhatsApp</a></nav>
+      <nav aria-label="Support"><a href="/account" data-t="myAccount">My account</a><a href="/devices" data-t="devicesPage">Compatible devices</a><a href="/billing" data-t="billingGuide">Invoice and billing guide</a><a href="/faq" data-t="faqPage">FAQ</a><a href="/contact" data-t="contactPage">Contact support</a><a data-whatsapp target="_blank" rel="noopener noreferrer" data-t="whatsapp" hidden>WhatsApp</a></nav>
       <nav aria-label="Policies"><a href="/about" data-t="aboutPage">About StreamHarbor TV</a><a href="/terms" data-t="terms">Terms of service</a><a href="/privacy" data-t="privacy">Privacy policy</a><a href="/refunds" data-t="refundPolicy">Refund policy</a></nav>
     </div>
   </footer>
@@ -223,7 +237,7 @@
       <button class="button button-small" type="submit" data-t="send">Send</button>
     </form>
     <p id="chat-error" class="status-text" role="status"></p>
-    <a class="chat-whatsapp" data-whatsapp target="_blank" rel="noopener noreferrer" data-t="whatsapp" hidden>WhatsApp</a>
+    <a class="chat-whatsapp" data-whatsapp target="_blank" rel="noopener noreferrer" hidden><svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg><span data-t="whatsappContinue">Open WhatsApp</span><svg class="icon chat-whatsapp-external" aria-hidden="true"><use href="#i-up"/></svg></a>
   </dialog>
 </body>
 </html>

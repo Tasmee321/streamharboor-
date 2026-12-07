@@ -8,6 +8,7 @@ import { answerSupport } from './support.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
 import { discoveryResponse, renderPublicHtml } from './discovery.js';
 import { createEmailAuth } from './email-auth.js';
+import { createReviews } from './reviews.js';
 
 const publicRoot = new URL('../public/', import.meta.url);
 const databasePath = fileURLToPath(new URL('../data/yasir.sqlite', import.meta.url));
@@ -36,7 +37,7 @@ const staticFiles = new Map([
   ['/','index.html'], ['/account','portal.html'], ['/tv/admin','portal.html'], ['/checkout','portal.html'],
   ...[...publicPages.keys()].map(route=>[route,'portal.html']),
   ['/styles.css','styles.css'], ['/cinema.css','cinema.css'], ['/app.js','app.js'], ['/portal.js','portal.js'], ['/i18n.js','i18n.js'],
-  ['/site-pages.js','site-pages.js'], ['/auth.js','auth.js'], ['/whatsapp.js','whatsapp.js'],
+  ['/site-pages.js','site-pages.js'], ['/auth.js','auth.js'], ['/whatsapp.js','whatsapp.js'], ['/store-menu.js','store-menu.js'],
   ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'],
   ['/media/hero.webp','media/hero.webp'], ['/media/sports.webp','media/sports.webp'],
   ['/media/films.webp','media/films.webp'], ['/media/world.webp','media/world.webp'], ['/mark.svg','mark.svg'],
@@ -104,6 +105,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const cloud = path===undefined ? tursoSettings(env) : null;
   const db = await openStore(cloud ? undefined : path ?? deploymentDatabase(env,databasePath,base),cloud);
   const budget=createMailBudget(db,dailyLimit);
+  const reviews=createReviews(db);
   const welcome=(id,name,email)=>queueMail(db,'welcome:'+id,email,'StreamHarbor TV: Welcome aboard',
     'Hi '+name+',\nYour StreamHarbor TV account is ready. Browse passes, check compatible devices and manage orders from your account.\n'
     +new URL('/account',base).href);
@@ -124,8 +126,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
     if (catalog && catalog.expires>Date.now()) return catalog.data;
     const data=Promise.all([
       db.prepare('SELECT name,months,amount,connections FROM plans WHERE enabled=1 ORDER BY months').all(),
-      storeSettings(),
-    ]).then(([plans,settings])=>({plans,settings})).catch(error=>{
+      storeSettings(),reviews.published(),
+    ]).then(([plans,settings,reviews])=>({plans,settings,reviews})).catch(error=>{
       if (catalog?.data===data) catalog=undefined;
       console.error('Public catalog:',error.code || error.name);
       return undefined;
@@ -423,6 +425,29 @@ export async function createApp({ env = process.env, path, workers = true, strip
           return redirect(res,destination+(destination.includes('?')?'&':'?')+'oauth='+(error.status===409?'password-account':'failed'));
         }
       }
+      if (route==='/api/account/review' && (get || post)) {
+        requireUser(user);
+        requireOk(user.role==='customer',403,'Only customer accounts can submit reviews.');
+        if (get) {
+          const [review,eligible]=await Promise.all([reviews.own(user.id),reviews.eligible(user.id)]);
+          return json(res,{review:review || null,eligible});
+        }
+        limit(req,'customer-review',10);
+        const body=await requestBody(req);
+        if (body.action==='withdraw') await reviews.withdraw(user.id);
+        else {
+          const name=field(body.name,40), message=field(body.body,500), rating=body.rating;
+          requireOk(name.length>=2 && name.length<=40 && !/[@<>\r\n]/.test(name) &&
+            message.length>=20 && message.length<=500 && Number.isInteger(rating) && rating>=1 && rating<=5 && body.consent===true,
+            400,'Enter a public name, a rating, a review of 20–500 characters and consent to publish it.');
+          await transaction(db,async()=>{
+            requireOk(await reviews.eligible(user.id),403,'Review access opens after payment or trial activation.');
+            await reviews.put(user.id,name,rating,message);
+          });
+        }
+        catalog=undefined;
+        return json(res,{review:await reviews.own(user.id)});
+      }
       if (get && route === '/api/account') {
         requireUser(user);
         return json(res,{ user, trial:(await trialOf(user)), orders:(await db.prepare(`SELECT id,plan_name,months,amount,connections,status,created_at,paid_at,expires_at,
@@ -544,6 +569,20 @@ export async function createApp({ env = process.env, path, workers = true, strip
           ORDER BY m.id DESC LIMIT 100`).all(user?.id || hash(guest))).reverse() : [];
         const subject=chatIdentity(req,user)?.key;
         return json(res,{ messages:records, staffTyping:Boolean(subject && typingExpiry.get(subject)>Date.now()) });
+      }
+      if (route==='/api/admin/reviews' && (get || post)) {
+        requireOwner(user);
+        if (get) return json(res,{reviews:await reviews.moderateQueue()});
+        const {id,state,revision}=await requestBody(req);
+        requireOk(typeof id==='string' && /^[a-f0-9-]{36}$/.test(id) && ['published','hidden'].includes(state)
+          && Number.isSafeInteger(revision) && revision>=1,
+          400,'Choose an existing review and a valid action.');
+        await transaction(db,async()=>{
+          requireOk((await reviews.change(id,state,revision)).changes,409,'This review changed. Refresh it before moderating.');
+          await audit(user,'review.'+state,id);
+        });
+        catalog=undefined;
+        return json(res,{ok:true});
       }
       if (get && route === '/api/admin/integrations') {
         requireOwner(user);

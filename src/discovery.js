@@ -8,6 +8,13 @@ function staticPlans(plans) {
     +'</p><h3>'+escapeMarkup(plan.name)+'</h3><p class="amount">€'+euros(plan)
     +'</p><p>'+plan.connections+' simultaneous stream'+(plan.connections===1?'':'s')+'</p></article>').join('');
 }
+function reviewCards(reviews) {
+  if (!reviews.length) return '<p class="review-empty" data-t="reviewsEmpty">No reviews have been published yet.</p>';
+  return reviews.map(({display_name:name,rating,body})=>'<figure class="customer-review"><div class="review-stars" role="img" aria-label="'
+    +rating+' out of 5 stars">'+ '★'.repeat(rating)+'<span>'+ '★'.repeat(5-rating)+'</span></div><blockquote><p>'+escapeMarkup(body)
+    +'</p></blockquote><figcaption><span class="review-initial" aria-hidden="true">'+escapeMarkup([...name][0] || '?')+'</span><strong>'
+    +escapeMarkup(name)+'</strong></figcaption></figure>').join('');
+}
 
 export function discoveryResponse(route,base,pages) {
   const plain = 'text/plain; charset=utf-8';
@@ -26,7 +33,7 @@ export function discoveryResponse(route,base,pages) {
   return null;
 }
 
-export function renderPublicHtml(html,route,base,pages,{plans=[],settings={}}={}) {
+export function renderPublicHtml(html,route,base,pages,{plans=[],settings={},reviews=[]}={}) {
   const canonical=escapeMarkup(absolute(route,base));
   const links='\n  <link rel="canonical" href="'+canonical+'">\n  <meta property="og:url" content="'+canonical+'">\n';
   if (route === '/') {
@@ -43,7 +50,8 @@ export function renderPublicHtml(html,route,base,pages,{plans=[],settings={}}={}
       description:summary,url:absolute('/plans',base),offers:plans.map(plan=>({ '@type':'Offer',name:plan.name,
         price:euros(plan),priceCurrency:'EUR',url:absolute('/plans',base) })) });
     const schema=JSON.stringify({ '@context':'https://schema.org','@graph':graph }).replaceAll('<','\\u003c');
-    const enhanced=html.replace('</head>',()=>links+'  <script type="application/ld+json">'+schema+'</script>\n</head>');
+    const enhanced=html.replace('</head>',()=>links+'  <script type="application/ld+json">'+schema+'</script>\n</head>')
+      .replace('<!-- customer reviews -->',()=>reviewCards(reviews));
     return plans.length ? enhanced.replace('<p class="notice" data-t="loading">Loading plans…</p>',()=>staticPlans(plans)) : enhanced;
   }
   const [title,description]=pages.get(route).map(escapeMarkup);
