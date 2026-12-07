@@ -20,6 +20,7 @@ const schema=`
       payment_ref TEXT, paid_at TEXT, expires_at TEXT, access_url TEXT, setup_note TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id,created_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS orders_support_invoice ON orders(payment_ref) WHERE mode='support-invoice';
     CREATE TABLE IF NOT EXISTS coupons(code TEXT PRIMARY KEY, percent INTEGER NOT NULL CHECK(percent BETWEEN 1 AND 90),
       expires_at TEXT, enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
@@ -48,6 +49,8 @@ const schema=`
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','declined')),
       device TEXT NOT NULL, country TEXT NOT NULL, note TEXT, expires_at TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS trial_plans(user_id TEXT PRIMARY KEY REFERENCES trials(user_id) ON DELETE CASCADE,
+      plan_id TEXT NOT NULL REFERENCES plans(id),plan_name TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS mail(id INTEGER PRIMARY KEY, message_key TEXT UNIQUE NOT NULL, recipient TEXT NOT NULL,
@@ -55,8 +58,10 @@ const schema=`
       attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS oauth_attempts(state TEXT PRIMARY KEY, verifier TEXT NOT NULL, expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS email_codes(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL, user_id TEXT REFERENCES users(id),
-      digest TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS auth_challenges(id TEXT PRIMARY KEY,email TEXT NOT NULL,purpose TEXT NOT NULL,
+      user_id TEXT REFERENCES users(id) ON DELETE CASCADE,credential TEXT,digest TEXT NOT NULL,
+      issued INTEGER NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,UNIQUE(email,purpose));
+    CREATE INDEX IF NOT EXISTS auth_challenges_expiry ON auth_challenges(expires);
   `;
 const defaults=[['monthly','Monthly',1,1299,1],['quarterly','Quarterly',3,2599,1],
   ['halfyear','Half-year',6,3999,1],['annual','Annual',12,5499,1]];

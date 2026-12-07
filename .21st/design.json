@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "project": {
+    "name": "streamharbor-tv",
+    "productType": "Streaming storefront and operations workspace",
+    "stack": ["Node.js 24", "HTML", "CSS", "browser ESM"]
+  },
+  "sources": {
+    "tokens": ["public/styles.css", "public/cinema.css"],
+    "components": ["public/auth.js", "public/portal.js", "public/whatsapp.js"],
+    "assets": ["public/mark.svg", "public/media/body.woff2", "public/media/display.woff2"],
+    "instructions": []
+  },
+  "design": {
+    "colorMode": "dark",
+    "colors": {"surface":"#201d27","accent":"#ff9478","accentSoft":"#ffc5b1","line":"#4a4154"},
+    "typography": {"body":"Manrope","heading":"Space Grotesk"},
+    "spacing": {},
+    "radius": {},
+    "shadows": {},
+    "motion": {},
+    "density": "comfortable"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": [],
+    "patterns": []
+  },
+  "constraints": {
+    "must": ["Use opaque high-contrast glass surfaces for member, support and digest cards.", "Keep motion disabled under prefers-reduced-motion."],
+    "avoid": ["Extra homepage imagery for text guides.", "Unverified device, channel or payment claims."]
+  },
+  "decisions": ["Graphite glass with peach accents; preserve green for WhatsApp and positive status."],
+  "evidence": [],
+  "generatedAt": "2026-12-07T00:37:08.040Z"
+}

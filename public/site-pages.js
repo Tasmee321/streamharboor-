@@ -33,6 +33,7 @@ const setupLinks=[
 ];
 export const sitePageTitles={
   '/plans':'navPlans','/devices':'devicesPage','/faq':'faqPage','/how-it-works':'howPage','/about':'aboutPage','/contact':'contactPage','/cart':'cart',
+  '/billing':'billingGuide','/streaming-checklist':'checklistPage',
 };
 function tile(title,copy,href,linkKey,number) {
   return '<article class="panel detail-tile"><p class="eyebrow">'+safe(number)+'</p><h2>'+safe(title)+'</h2><p class="muted">'+safe(copy)
@@ -44,7 +45,8 @@ function plansPage(root,boot,country) {
     +(boot.plans.length?'<div class="plan-grid">'+boot.plans.map(plan=>'<article class="plan"><p class="eyebrow">'+safe(duration(plan.months))
       +'</p><h2>'+safe(planName(plan))+'</h2><p class="amount">'+safe(toMoney(plan.amount))+'</p><p class="local-amount" data-local-plan="'+safe(plan.id)+'" hidden></p>'
       +'<ul class="plan-features"><li>'+safe(streams(plan.connections))+'</li>'+features.map(key=>'<li>'+clean(key)+'</li>').join('')
-      +'</ul><button type="button" class="button" data-add-pass="'+safe(plan.id)+'">'+clean(cartPass()&&cartPass()!==plan.id?'replaceCart':'addCart')+'</button></article>').join('')+'</div>'
+      +'</ul><button type="button" class="button" data-add-pass="'+safe(plan.id)+'">'+clean(cartPass()&&cartPass()!==plan.id?'replaceCart':'addCart')+'</button>'
+      +'<a class="member-link trial-link" href="/trial?plan='+encodeURIComponent(plan.id)+'">'+clean('planTrial')+'</a></article>').join('')+'</div>'
       :notes(t('noPlans')))
     +'<div class="trial-strip"><div><h3>'+clean('freeTrial')+'</h3><p>'+clean('trialTeaser')+'</p></div>'+anchor('/trial','requestTrial',true)+'</div>';
   for(const button of root.querySelectorAll('[data-add-pass]')) button.onclick=()=>{setCart(button.dataset.addPass);location.assign('/cart');};
@@ -64,7 +66,7 @@ function cartPage(root,boot,country) {
     +'</p><div class="portal-links">'+anchor('/plans','browsePlans',true)+'<button class="button button-outline" id="remove-pass" type="button">'+clean('removePass')+'</button></div></section>'
     +'<aside class="panel stack checkout-summary"><h2>'+clean('orderSummary')+'</h2><dl class="checkout-breakdown"><div class="checkout-total"><dt>'
     +clean('subtotal')+'</dt><dd>'+safe(toMoney(plan.amount))+'</dd></div></dl><p class="local-amount" id="cart-estimate" hidden></p><p class="muted">'+clean('couponAtCheckout')
-    +'</p>'+anchor('/checkout?plan='+encodeURIComponent(plan.id),'continueCheckout')+'</aside></div>'
+    +'</p>'+anchor('/checkout?plan='+encodeURIComponent(plan.id),'prepareInvoice')+'</aside></div>'
     :'<div class="panel stack">'+notes(t('cartEmpty'))+'<div class="portal-links">'+anchor('/plans','browsePlans')+'</div></div>');
   if(!plan){if(cartPass()) setCart('');return;}
   root.querySelector('#remove-pass').onclick=()=>{setCart('');cartPage(root,boot,country);};
@@ -95,7 +97,15 @@ export function renderSitePage(root,path,boot,country) {
   if(path==='/plans') return plansPage(root,boot,country);
   if(path==='/cart') return cartPage(root,boot,country);
   if(path==='/faq') return faqPage(root);
-  if(path==='/devices') {
+  if(path==='/billing' || path==='/streaming-checklist') {
+    const billing=path==='/billing';
+    const entries=billing?
+      [['selectPass','invoiceIntro','/plans','browsePlans'],['invoiceOptions',boot.whatsapp?'invoiceOptionsBoth':'invoiceOptionsChat','/checkout','prepareInvoice'],['step3Title','invoiceAfter','/account','myAccount']]:
+      [['devicesPage','checklistDevice','/devices','helpGuides'],['regionLineup','availability','/regions','regionLineup'],['freeTrial','trialTeaser','/trial','requestTrial']];
+    root.innerHTML=intro(billing?'billingGuide':'checklistPage',t(billing?'invoiceIntro':'checklistIntro'))
+      +'<div class="details-grid">'+entries.map(([heading,copy,href,action],i)=>tile(t(heading),t(copy),href,action,'0'+(i+1))).join('')+'</div>'
+      +'<div class="trial-strip"><div><h3>'+clean('contactPage')+'</h3><p>'+clean('authNeedHelp')+'</p></div>'+anchor('/?chat=1','invoiceChat',true)+'</div>';
+  } else if(path==='/devices') {
     root.innerHTML=intro('devicesPage',t('setupCopy'))+'<div class="details-grid">'+setupLinks.map(([name,href,key,index])=>tile(name,t(key),href,'helpGuides',index)).join('')
       +tile(t('getSetupHelp'),t('regionVerify'),'/contact','contactPage','06')+'</div>';
   } else if(path==='/how-it-works') {

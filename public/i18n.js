@@ -226,6 +226,93 @@ Object.assign(fr,{chatHistory:'Conversation',chatWelcome:'Choisissez un sujet ou
 Object.assign(en,{teamTyping:'Support is typing…'});
 Object.assign(de,{teamTyping:'Der Support schreibt…'});
 Object.assign(fr,{teamTyping:'L’assistance écrit…'});
+Object.assign(en,{
+  memberAccess:'Member access',staffAccess:'Staff access',adminSignIn:'Admin sign-in',adminWorkspace:'Store workspace',
+  adminSignInIntro:'Use your staff account to manage orders, customers and integrations.',
+  signInHeading:'Pick up where you left off.',registerHeading:'A few details and you’re ready to go.',
+  resetHeading:'Get back into your account safely.',oneTimeHeading:'Use a one-time code from your inbox.',
+  memberManagePass:'Manage your passes and orders',memberDeviceHelp:'Get setup help for your devices',
+  verifyYourEmail:'Verify your email',checkInbox:'Check your inbox',signupIntro:'Enter your email first. We’ll send a verification code.',
+  resetPassword:'Reset password',resetIntro:'Enter the email for your account. If it can be reset, we’ll send a code.',
+  codeIntro:'Enter your email. If it uses a password, include it to receive a sign-in code.',
+  signInWithCode:'Sign in with an email code',forgotPassword:'Forgot password?',backToSignIn:'Back to sign in',
+  changeAddress:'Change email',resendCode:'Resend code',newPassword:'New password',confirmPassword:'Confirm password',
+  updatePassword:'Update password',passwordUpdated:'Password updated. Sign in with your new password.',
+  passwordsMismatch:'Passwords do not match.',authWorking:'Please wait…',authNeedHelp:'Need a hand?',
+  whatsappChat:'Chat on WhatsApp',whatsappIntro:'Ask our team about plans, devices or your order.',whatsappContinue:'Open WhatsApp',
+});
+Object.assign(de,{
+  memberAccess:'Mitgliederbereich',staffAccess:'Teamzugang',adminSignIn:'Team-Anmeldung',adminWorkspace:'Shop-Verwaltung',
+  adminSignInIntro:'Melden Sie sich mit Ihrem Team-Konto an, um Bestellungen und Integrationen zu verwalten.',
+  signInHeading:'Machen Sie dort weiter, wo Sie aufgehört haben.',registerHeading:'Richten Sie Ihr Konto ein.',
+  resetHeading:'Stellen Sie den Zugriff auf Ihr Konto wieder her.',oneTimeHeading:'Nutzen Sie einen Einmalcode aus Ihrem Postfach.',
+  memberManagePass:'Pässe und Bestellungen verwalten',memberDeviceHelp:'Hilfe bei der Geräteeinrichtung',
+  verifyYourEmail:'E-Mail bestätigen',checkInbox:'Prüfen Sie Ihr Postfach',signupIntro:'Geben Sie Ihre E-Mail-Adresse ein. Wir senden einen Bestätigungscode.',
+  resetPassword:'Passwort zurücksetzen',resetIntro:'Geben Sie die E-Mail-Adresse Ihres Kontos ein. Wenn möglich, senden wir einen Code.',
+  codeIntro:'Geben Sie Ihre E-Mail-Adresse und gegebenenfalls Ihr Passwort ein, um einen Anmeldecode zu erhalten.',
+  signInWithCode:'Mit E-Mail-Code anmelden',forgotPassword:'Passwort vergessen?',backToSignIn:'Zurück zur Anmeldung',
+  changeAddress:'E-Mail ändern',resendCode:'Code erneut senden',newPassword:'Neues Passwort',confirmPassword:'Passwort bestätigen',
+  updatePassword:'Passwort aktualisieren',passwordUpdated:'Passwort geändert. Melden Sie sich mit Ihrem neuen Passwort an.',
+  passwordsMismatch:'Die Passwörter stimmen nicht überein.',authWorking:'Bitte warten…',authNeedHelp:'Brauchen Sie Hilfe?',
+  whatsappChat:'WhatsApp-Chat',whatsappIntro:'Fragen Sie unser Team zu Pässen, Geräten oder Ihrer Bestellung.',whatsappContinue:'WhatsApp öffnen',
+});
+Object.assign(fr,{
+  memberAccess:'Espace membre',staffAccess:'Accès équipe',adminSignIn:'Connexion administrateur',adminWorkspace:'Gestion de la boutique',
+  adminSignInIntro:'Connectez-vous avec votre compte équipe pour gérer vos commandes et intégrations.',
+  signInHeading:'Reprenez là où vous en étiez.',registerHeading:'Configurez votre espace membre.',
+  resetHeading:'Retrouvez l’accès à votre compte.',oneTimeHeading:'Utilisez un code reçu par e-mail.',
+  memberManagePass:'Gérer vos pass et commandes',memberDeviceHelp:'Obtenir de l’aide à la configuration',
+  verifyYourEmail:'Vérifier votre e-mail',checkInbox:'Consultez votre boîte mail',signupIntro:'Saisissez votre adresse pour recevoir un code de vérification.',
+  resetPassword:'Réinitialiser le mot de passe',resetIntro:'Saisissez l’adresse du compte. Si la réinitialisation est possible, nous enverrons un code.',
+  codeIntro:'Saisissez votre adresse et, si nécessaire, votre mot de passe pour recevoir un code.',
+  signInWithCode:'Se connecter avec un code',forgotPassword:'Mot de passe oublié ?',backToSignIn:'Retour à la connexion',
+  changeAddress:'Changer d’adresse',resendCode:'Renvoyer le code',newPassword:'Nouveau mot de passe',confirmPassword:'Confirmer le mot de passe',
+  updatePassword:'Modifier le mot de passe',passwordUpdated:'Mot de passe modifié. Connectez-vous avec votre nouveau mot de passe.',
+  passwordsMismatch:'Les mots de passe ne correspondent pas.',authWorking:'Patientez…',authNeedHelp:'Besoin d’aide ?',
+  whatsappChat:'Discuter sur WhatsApp',whatsappIntro:'Contactez notre équipe au sujet des pass, des appareils ou de votre commande.',whatsappContinue:'Ouvrir WhatsApp',
+});
+Object.assign(en,{
+  prepareInvoice:'Prepare invoice',invoiceIntro:'Choose a pass and review your quote. No online payment is taken.',
+  invoiceOptions:'Continue with support',invoiceOptionsBoth:'Prepare a reference, then choose Live Chat or WhatsApp to continue.',
+  invoiceOptionsChat:'Prepare a reference, then continue in Live Chat.',invoiceSignIn:'Sign in to prepare invoice',
+  quotedTotal:'Quoted total',invoiceChat:'Continue in Live Chat',invoiceChatDraft:'Hi, I’d like help with invoice request',
+  invoiceReferenceReady:'Request ready. Reference:',invoiceHistory:'Invoice requests',
+  billingGuide:'Invoice and billing guide',checklistPage:'Streaming checklist',watchReady:'Ready for your first watch?',
+  checklistIntro:'Check your device and region before you request a pass.',checklistDevice:'Check your TV model, the available player and your connection before you choose a pass.',
+  guideIntro:'Check your device, review your quote and know what happens after you request a pass.',
+  assistedBilling:'Support-assisted billing',secure:'Support-assisted billing',
+  step1:'Choose a duration and sign in to prepare an invoice request.',invoiceAfter:'After payment is confirmed by our team, check your account for activation and setup.',
+  trialTeaser:'Request a {hours}-hour free trial. No card needed. The timer starts at activation.',
+  planTrial:'{hours}-hour free trial',
+});
+Object.assign(de,{
+  prepareInvoice:'Rechnung vorbereiten',invoiceIntro:'Wählen Sie einen Pass und prüfen Sie den Betrag. Es erfolgt keine Online-Zahlung.',
+  invoiceOptions:'Mit dem Support fortfahren',invoiceOptionsBoth:'Erstellen Sie eine Referenz und wählen Sie Live-Chat oder WhatsApp.',
+  invoiceOptionsChat:'Erstellen Sie eine Referenz und fahren Sie im Live-Chat fort.',invoiceSignIn:'Für die Rechnungsanfrage anmelden',
+  quotedTotal:'Geschätzter Gesamtbetrag',invoiceChat:'Im Live-Chat fortfahren',invoiceChatDraft:'Hallo, ich brauche Hilfe zur Rechnungsanfrage',
+  invoiceReferenceReady:'Anfrage vorbereitet. Referenz:',invoiceHistory:'Rechnungsanfragen',
+  billingGuide:'Leitfaden zur Abrechnung',checklistPage:'Streaming-Checkliste',watchReady:'Bereit fürs Streaming?',
+  checklistIntro:'Prüfen Sie Gerät und Region, bevor Sie einen Pass anfragen.',checklistDevice:'Prüfen Sie Ihr Gerät, den Player und Ihre Verbindung.',
+  guideIntro:'Prüfen Sie Gerät und Angebot und erfahren Sie, wie es danach weitergeht.',
+  assistedBilling:'Abrechnung mit Support',secure:'Abrechnung mit Support',
+  step1:'Wählen Sie eine Laufzeit und melden Sie sich für die Rechnungsanfrage an.',invoiceAfter:'Nach der Bestätigung durch unser Team finden Sie die Einrichtung im Konto.',
+  trialTeaser:'Fordern Sie einen kostenlosen Test für {hours} Stunden an. Er beginnt nach Freischaltung.',
+  planTrial:'Kostenloser Test · {hours} Std.',
+});
+Object.assign(fr,{
+  prepareInvoice:'Préparer la facture',invoiceIntro:'Choisissez un pass et vérifiez le montant. Aucun paiement en ligne.',
+  invoiceOptions:'Continuer avec l’assistance',invoiceOptionsBoth:'Créez une référence, puis choisissez le chat ou WhatsApp.',
+  invoiceOptionsChat:'Créez une référence, puis continuez dans le chat.',invoiceSignIn:'Se connecter pour préparer la facture',
+  quotedTotal:'Montant estimé',invoiceChat:'Continuer dans le chat',invoiceChatDraft:'Bonjour, j’aimerais de l’aide pour la demande de facture',
+  invoiceReferenceReady:'Demande prête. Référence :',invoiceHistory:'Demandes de facture',
+  billingGuide:'Guide de facturation',checklistPage:'Liste de vérification',watchReady:'Prêt à regarder ?',
+  checklistIntro:'Vérifiez votre appareil et votre région avant de demander un pass.',checklistDevice:'Vérifiez votre appareil, le lecteur et votre connexion.',
+  guideIntro:'Vérifiez votre appareil et votre devis, puis découvrez les étapes suivantes.',
+  assistedBilling:'Facturation avec assistance',secure:'Facturation avec assistance',
+  step1:'Choisissez une durée et connectez-vous pour préparer la facture.',invoiceAfter:'Une fois le paiement confirmé par notre équipe, consultez votre compte pour l’activation.',
+  trialTeaser:'Demandez un essai gratuit de {hours} heures, sans carte. Il commence après activation.',
+  planTrial:'Essai gratuit · {hours} h',
+});
 const catalog = { en, de, fr };
 const browserLocales = navigator.languages?.length ? navigator.languages : [navigator.language];
 const browserLanguage=browserLocales.map(value=>value?.split('-')[0]).find(value=>Object.hasOwn(catalog,value)) || 'en';
@@ -247,7 +334,9 @@ export function estimate(amount,quote) {
   if(!quote?.rate || quote.currency==='EUR') return '';
   return new Intl.NumberFormat(language,{style:'currency',currency:quote.currency,currencyDisplay:'code'}).format(amount/100*quote.rate);
 }
-export const t = (key) => catalog[language][key] ?? en[key] ?? key;
+let trialHours=72;
+export function setTrialHours(hours) { if(Number.isInteger(hours) && hours>=1 && hours<=168) trialHours=hours; }
+export const t = (key) => (catalog[language][key] ?? en[key] ?? key).replace('{hours}',String(trialHours));
 let syncLanguageMenu=()=>{};
 function enhanceLanguageMenu() {
   const select=document.querySelector('#language');

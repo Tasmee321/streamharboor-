@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createApp } from '../src/server.js';
 import { expirationFrom, openStore } from '../src/store.js';
 import { createMailBudget } from '../src/services.js';
@@ -9,15 +10,11 @@ test('fixed duration handles month-end and leap years in UTC', () => {
   assert.equal(expirationFrom(12,new Date('2028-02-29T10:00:00Z')),'2029-02-28T10:00:00.000Z');
 });
 
-test('protected dashboard, guest support, Stripe checkout, coupons, trials, activation and refund', async (context) => {
+test('protected dashboard, guest support, invoice checkout, coupons, trials, activation and offline refund', async (context) => {
   const origin='http://127.0.0.1:3000', ownerEmail='owner@example.test', password='testing-only-password';
-  let stripeOrder;
-  const stripeClient={
-    checkout:{sessions:{create:async params=>{stripeOrder=params;return {id:'cs_fixture',url:'https://checkout.example.test/order'};}}},
-    webhooks:{constructEvent:(raw,signature)=>{assert.equal(signature,'integration-test');return JSON.parse(raw);}},
-    refunds:{create:async()=>({status:'succeeded'})},
-  };
-  const server=await createApp({ env:{ APP_URL:origin,OWNER_EMAIL:ownerEmail,OWNER_PASSWORD:password },path:':memory:',workers:false,stripeClient });
+  const delivery=[];
+  const server=await createApp({env:{APP_URL:origin,OWNER_EMAIL:ownerEmail,OWNER_PASSWORD:password},path:':memory:',workers:false,
+    mailClient:{sendMail:async mail=>delivery.push(mail),verify:async()=>{}}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   context.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port;
@@ -39,9 +36,17 @@ test('protected dashboard, guest support, Stripe checkout, coupons, trials, acti
   assert.equal((await customer('/api/checkout',{planId:'annual'})).status,401);
   assert.equal((await owner('/api/login',{email:ownerEmail,password},'https://elsewhere.test')).status,403);
   assert.equal((await owner('/api/login',{email:ownerEmail,password})).status,200);
-  assert.equal((await customer('/api/register',{name:'Taylor',email:'taylor@example.test',password})).status,200);
+  assert.equal((await customer('/api/register',{name:'Taylor',email:'taylor@example.test',password})).status,400);
+  const sent=await customer('/api/auth/signup/send',{email:'taylor@example.test'});
+  assert.equal(sent.status,202);
+  const code=delivery.at(-1).text.match(/Code: (\d{6})/)[1];
+  assert.equal((await customer('/api/auth/signup/verify',{challenge:sent.body.challenge,code,name:'Taylor',password})).status,200);
   assert.equal((await customer('/api/bootstrap')).body.user.role,'customer');
   assert.equal((await customer('/api/admin/plan',{})).status,403);
+  assert.equal((await customer('/api/admin/integrations')).status,403);
+  const connection=(await owner('/api/admin/integrations')).body.checks;
+  assert.equal(connection.find(check=>check.label==='SQLite database').state,'connected');
+  assert.equal(connection.find(check=>check.label==='Transactional email').state,'connected');
   const firstChat=(await guest('/api/chat',{message:'Does this work on TV?'})).body.messages;
   assert.equal(firstChat.length,2);
   assert.equal(firstChat[1].name,'StreamHarbor Assistant');
@@ -62,23 +67,24 @@ test('protected dashboard, guest support, Stripe checkout, coupons, trials, acti
   assert.equal((await customer('/api/admin/coupon',{code:'WELCOME10',percent:10,enabled:true})).status,403);
   assert.equal((await owner('/api/admin/coupon',{code:'WELCOME10',percent:10,enabled:true})).status,200);
   assert.deepEqual((await guest('/api/checkout/quote',{planId:'monthly',coupon:'welcome10'})).body,{code:'WELCOME10',subtotal:1299,discount:129,total:1170});
-  assert.equal((await customer('/api/checkout',{planId:'monthly',country:'IE',coupon:'WELCOME10',expectedTotal:1,acceptedTerms:true})).status,409);
-  assert.equal((await customer('/api/checkout',{planId:'monthly',country:'IE',coupon:'WELCOME10',expectedTotal:1170,acceptedTerms:true})).status,200);
-  assert.equal(stripeOrder.line_items[0].price_data.unit_amount,1170);
+  const selection={planId:'monthly',country:'IE',coupon:'WELCOME10',expectedTotal:1170};
+  assert.equal((await customer('/api/checkout',selection)).status,410);
+  assert.equal((await guest('/api/invoices/request',selection)).status,401);
+  assert.equal((await customer('/api/invoices/request',{...selection,expectedTotal:1})).status,409);
+  const invoice=(await customer('/api/invoices/request',selection)).body;
+  assert.match(invoice.id,/^INV-[0-9A-F]{12}$/);
+  assert.equal(invoice.total,1170);
+  assert.equal((await customer('/api/invoices/request',selection)).body.id,invoice.id);
+  assert.equal((await owner('/api/admin/invoice',{id:invoice.id,status:'contacted',note:'Follow-up scheduled'})).status,200);
+  assert.equal((await customer('/api/admin/invoice/paid',{id:invoice.id,received:true})).status,403);
+  assert.equal((await owner('/api/admin/invoice/paid',{id:invoice.id,received:false})).status,400);
+  const receipt=await owner('/api/admin/invoice/paid',{id:invoice.id,received:true});
+  assert.equal(receipt.status,200);
+  assert.equal((await owner('/api/admin/invoice/paid',{id:invoice.id,received:true})).body.orderId,receipt.body.orderId);
   let [order]=(await customer('/api/account')).body.orders;
   assert.equal(order.amount,1170);
   assert.equal(order.coupon,'WELCOME10');
   assert.equal(order.country,'IE');
-  assert.equal(order.status,'pending');
-  async function paymentEvent(amount) {
-    return fetch(base+'/api/stripe/webhook',{method:'POST',headers:{'stripe-signature':'integration-test'},
-      body:JSON.stringify({type:'checkout.session.completed',data:{object:{id:'cs_fixture',metadata:stripeOrder.metadata,
-        payment_status:'paid',amount_total:amount,currency:'eur',payment_intent:'pi_fixture'}}})});
-  }
-  assert.equal((await paymentEvent(1)).status,200);
-  assert.equal((await customer('/api/account')).body.orders[0].status,'pending');
-  assert.equal((await paymentEvent(1170)).status,200);
-  [order]=(await customer('/api/account')).body.orders;
   assert.equal(order.status,'paid');
   assert.equal((await customer('/api/order/confirmation?order='+order.id)).body.order.amount,1170);
   assert.equal((await owner('/api/order/confirmation?order='+order.id)).status,404);
@@ -88,39 +94,68 @@ test('protected dashboard, guest support, Stripe checkout, coupons, trials, acti
   [order]=(await customer('/api/account')).body.orders;
   assert.equal(order.status,'active');
   assert.equal(order.access_url,'https://screen.example.test/setup');
-  assert.equal((await owner('/api/admin')).body.mail.length,2);
-  assert.equal((await owner('/api/admin/refund',{id:order.id})).status,200);
+  assert.equal((await owner('/api/admin')).body.mail.length,4);
+  assert.equal((await owner('/api/admin/refund',{id:order.id})).status,400);
+  assert.equal((await owner('/api/admin/refund',{id:order.id,refundedOffline:true})).status,200);
   [order]=(await customer('/api/account')).body.orders;
   assert.equal(order.status,'refunded');
   assert.equal(order.access_url,null);
   const dashboard=(await owner('/api/admin')).body;
-  assert.equal(dashboard.audit.length,3);
-  assert.equal(dashboard.mail.length,3);
-  assert.equal((await customer('/api/trial',{device:'Android',country:'IE'})).status,201);
+  assert.ok(dashboard.audit.some(entry=>entry.action==='invoice.payment-recorded'));
+  assert.equal(dashboard.mail.length,5);
+  assert.equal((await customer('/api/bootstrap')).body.trialHours,72);
+  assert.equal((await customer('/api/trial',{device:'Android',country:'IE',planId:'monthly'})).status,201);
   assert.equal((await customer('/api/trial',{device:'Android',country:'IE'})).status,409);
   const requested=(await owner('/api/admin')).body.trials[0];
   assert.equal(requested.status,'pending');
+  assert.equal(requested.plan_name,'Monthly');
   assert.equal((await owner('/api/admin/trial',{id:requested.user_id,action:'active',note:'Follow the Android device guide.'})).status,200);
-  assert.equal((await customer('/api/trial')).body.trial.status,'active');
+  const active=(await customer('/api/trial')).body.trial;
+  assert.equal(active.status,'active');
+  assert.ok(Math.abs(Date.parse(active.expires_at)-Date.now()-72*3_600_000)<5000);
   const settings={whatsappNumber:'+44 7352 922395',whatsappEnabled:true,invoiceEnabled:true,autoAnswers:true,supportEmail:'support@example.test'};
   assert.equal((await customer('/api/admin/settings',settings)).status,403);
   assert.equal((await owner('/api/admin/settings',settings)).status,200);
   assert.equal((await customer('/api/bootstrap')).body.whatsapp,'447352922395');
-  const selection={planId:'monthly',country:'IE',coupon:'WELCOME10',expectedTotal:1170};
-  assert.equal((await guest('/api/invoices/request',selection)).status,401);
-  const invoice=(await customer('/api/invoices/request',selection)).body;
-  assert.match(invoice.id,/^INV-[0-9A-F]{12}$/);
-  assert.equal(invoice.total,1170);
-  assert.equal((await customer('/api/invoices/request',selection)).body.id,invoice.id);
-  assert.equal((await owner('/api/admin/invoice',{id:invoice.id,status:'contacted',note:'Follow-up scheduled'})).status,200);
-  assert.equal((await owner('/api/admin')).body.invoices[0].status,'contacted');
   assert.equal((await owner('/api/admin/plan',{id:null,name:'Two months',months:2,amount:1999,connections:2,enabled:true})).status,200);
   const newPlan=(await customer('/api/bootstrap')).body.plans.find(plan=>plan.months===2);
   assert.equal(newPlan.amount,1999);
   assert.equal((await owner('/api/admin/plan',{id:newPlan.id,name:'Two months',months:3,amount:1999,connections:2,enabled:true})).status,409);
-  assert.equal((await owner('/api/admin/settings',{...settings,whatsappEnabled:false,autoAnswers:false})).status,200);
-  assert.equal((await customer('/api/bootstrap')).body.invoiceAssistance,false);
+  assert.equal((await owner('/api/admin/settings',{...settings,whatsappEnabled:false,autoAnswers:false,trialHours:96})).status,200);
+  assert.equal((await customer('/api/bootstrap')).body.invoiceAssistance,true);
+  assert.equal((await customer('/api/bootstrap')).body.trialHours,96);
+  assert.equal((await customer('/api/invoices/request',selection)).body.whatsapp,'');
+  assert.equal((await owner('/api/admin/settings',{...settings,invoiceEnabled:false})).status,200);
   assert.equal((await customer('/api/invoices/request',selection)).status,503);
+});
+
+test('password reset uses a purpose-bound OTP and revokes prior sessions',async t=>{
+  const origin='http://127.0.0.1:3000', email='reset@example.test', old=randomUUID(), replacement=randomUUID();
+  const delivery=[];
+  const server=await createApp({env:{APP_URL:origin},path:':memory:',workers:false,mailClient:{sendMail:async mail=>delivery.push(mail)}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const post=(path,body)=>fetch(base+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+  const signup=await post('/api/auth/signup/send',{email}).then(r=>r.json());
+  const signupCode=delivery.at(-1).text.match(/Code: (\d{6})/)[1];
+  assert.match(delivery.at(-1).html,/Verify your email/);
+  const signed=await post('/api/auth/signup/verify',{challenge:signup.challenge,code:signupCode,name:'Customer',password:old});
+  assert.equal(signed.status,200);
+  const session=signed.headers.getSetCookie()[0].split(';')[0];
+  const missing=await post('/api/auth/password-reset/send',{email:'absent@example.test'});
+  assert.equal(missing.status,202);
+  assert.equal(delivery.length,1);
+  const reset=await post('/api/auth/password-reset/send',{email}).then(r=>r.json());
+  const code=delivery.at(-1).text.match(/Code: (\d{6})/)[1];
+  assert.match(delivery.at(-1).html,/Reset your password/);
+  assert.equal((await post('/api/auth/email-code/verify',{challenge:reset.challenge,code})).status,400);
+  const body={challenge:reset.challenge,code,password:replacement};
+  assert.equal((await post('/api/auth/password-reset/verify',body)).status,200);
+  assert.equal((await post('/api/auth/password-reset/verify',body)).status,400);
+  assert.equal((await fetch(base+'/api/account',{headers:{cookie:session}})).status,401);
+  assert.equal((await post('/api/login',{email,password:old})).status,401);
+  assert.equal((await post('/api/login',{email,password:replacement})).status,200);
 });
 
 test('email budget reserves one shared slot per SMTP attempt and expires after 24 hours',async()=>{

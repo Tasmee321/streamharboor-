@@ -50,20 +50,20 @@ test('libSQL adapter initializes, rolls back and persists edits across connectio
   }
 });
 
-test('Brevo uses HTTPS for authentication and plaintext transactional email',async()=>{
+test('Brevo uses HTTPS and accepts branded HTML with a plaintext fallback',async()=>{
   const calls=[];
   const transport=brevoMailer('test-only-key','StreamHarbor <ops@example.test>',async(url,options)=>{
     calls.push({url,options});
     return Response.json({ok:true});
   });
   await transport.verify();
-  await transport.sendMail({to:'customer@example.test',subject:'Your OTP',text:'Code: 123456'});
+  await transport.sendMail({to:'customer@example.test',subject:'Your OTP',text:'Code: 123456',html:'<p>Code: 123456</p>'});
   assert.equal(calls[0].url,'https://api.brevo.com/v3/account');
   assert.equal(calls[0].options.method,'GET');
   assert.equal(calls[1].url,'https://api.brevo.com/v3/smtp/email');
   assert.equal(calls[1].options.headers['api-key'],'test-only-key');
   assert.deepEqual(JSON.parse(calls[1].options.body),{
     sender:{name:'StreamHarbor',email:'ops@example.test'},to:[{email:'customer@example.test'}],
-    subject:'Your OTP',textContent:'Code: 123456',
+    subject:'Your OTP',textContent:'Code: 123456',htmlContent:'<p>Code: 123456</p>',
   });
 });

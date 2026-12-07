@@ -1,12 +1,13 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { openStore, transaction, expirationFrom, tursoSettings } from './store.js';
 import { secret, hash, passwordHash, passwordMatches, integrations, queueMail, startMailWorker, regionalPrice, createMailBudget } from './services.js';
 import { answerSupport } from './support.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
 import { discoveryResponse, renderPublicHtml } from './discovery.js';
+import { createEmailAuth } from './email-auth.js';
 
 const publicRoot = new URL('../public/', import.meta.url);
 const databasePath = fileURLToPath(new URL('../data/yasir.sqlite', import.meta.url));
@@ -16,6 +17,8 @@ const trialDevices = new Set(['Smart TV','Fire TV','Android','iOS','Windows','ma
 const phonePattern=/^[1-9][0-9]{7,14}$/;
 const normalizePhone=value=>typeof value==='string'?value.trim().replace(/[+()\s-]/g,''):'';
 const publicPages = new Map([
+  ['/billing',['Invoice and billing guide','Compare passes, prepare an invoice quote, and continue with support on Live Chat or WhatsApp. No online payment is taken.']],
+  ['/streaming-checklist',['Streaming checklist','Check your device, region and setup before requesting a StreamHarbor TV pass.']],
   ['/plans',['IPTV passes and pricing','Compare StreamHarbor TV pass durations, estimated local prices and simultaneous stream limits.']],
   ['/devices',['Devices and compatibility','Find setup steps and compatibility checks for Smart TVs, Fire TV, phones, tablets and computers.']],
   ['/faq',['Frequently asked questions','Search answers about StreamHarbor TV activation, passes, playback, trials and refunds.']],
@@ -23,24 +26,24 @@ const publicPages = new Map([
   ['/about',['About StreamHarbor TV','Learn about the StreamHarbor TV storefront, account and support.']],
   ['/contact',['Contact support','Find the right way to get help with device compatibility, activation and billing.']],
   ['/regions',['Countries and lineup','Explore programming categories and choose a country to check availability.']],
-  ['/trial',['Free trial','Request a 24-hour StreamHarbor TV trial without a card.']],
+  ['/trial',['Free trial','Try StreamHarbor TV on a compatible device before requesting a paid pass. No card is required.']],
   ['/help',['Device setup guides','Find step-by-step setup and troubleshooting for your device.']],
   ['/terms',['Terms of service','Read the terms for StreamHarbor TV passes, trial access and billing.']],
   ['/privacy',['Privacy policy','Learn how StreamHarbor TV handles account and order information.']],
   ['/refunds',['Refund policy','Learn how to request a review of your StreamHarbor TV order.']],
 ]);
 const staticFiles = new Map([
-  ['/','index.html'], ['/account','portal.html'], ['/admin','portal.html'], ['/checkout','portal.html'],
+  ['/','index.html'], ['/account','portal.html'], ['/tv/admin','portal.html'], ['/checkout','portal.html'],
   ...[...publicPages.keys()].map(route=>[route,'portal.html']),
   ['/styles.css','styles.css'], ['/cinema.css','cinema.css'], ['/app.js','app.js'], ['/portal.js','portal.js'], ['/i18n.js','i18n.js'],
-  ['/site-pages.js','site-pages.js'],
+  ['/site-pages.js','site-pages.js'], ['/auth.js','auth.js'], ['/whatsapp.js','whatsapp.js'],
   ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'],
   ['/media/hero.webp','media/hero.webp'], ['/media/sports.webp','media/sports.webp'],
   ['/media/films.webp','media/films.webp'], ['/media/world.webp','media/world.webp'], ['/mark.svg','mark.svg'],
   ['/media/display.woff2','media/display.woff2'], ['/media/body.woff2','media/body.woff2'],
   ...['arena','city','cinema','tv','culture','desert'].map(name => ['/media/'+name+'.webp','media/'+name+'.webp']),
 ]);
-for (const name of ['arena-hero','arena-mobile',...['sports','cinema','city','tv','desert','culture'].map(asset=>asset+'-card')]) {
+for (const name of ['arena-hero','arena-mobile','city-member',...['sports','cinema','city','tv','desert','culture'].map(asset=>asset+'-card')]) {
   const file='media/'+name+'-v1.webp';
   staticFiles.set('/'+file,file);
 }
@@ -94,8 +97,6 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const { stripe: configuredStripe, smtp: configuredMail, google } = integrations(env, base);
   const smtp=mailClient ?? configuredMail;
   const stripe = stripeClient ?? configuredStripe;
-  const codeKey=secret();
-  const codeDigest=(id,code)=>createHmac('sha256',codeKey).update(id+':'+code).digest();
   const dailyLimit=Number(env.SMTP_DAILY_LIMIT || 300);
   if(!Number.isInteger(dailyLimit) || dailyLimit<1 || dailyLimit>300) throw new Error('SMTP_DAILY_LIMIT must be an integer from 1 to 300.');
   const defaultNumber=normalizePhone(env.WHATSAPP_NUMBER ?? '447352922395');
@@ -103,6 +104,10 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const cloud = path===undefined ? tursoSettings(env) : null;
   const db = await openStore(cloud ? undefined : path ?? deploymentDatabase(env,databasePath,base),cloud);
   const budget=createMailBudget(db,dailyLimit);
+  const welcome=(id,name,email)=>queueMail(db,'welcome:'+id,email,'StreamHarbor TV: Welcome aboard',
+    'Hi '+name+',\nYour StreamHarbor TV account is ready. Browse passes, check compatible devices and manage orders from your account.\n'
+    +new URL('/account',base).href);
+  const emailAuth=createEmailAuth({db,smtp,budget,from:env.MAIL_FROM,base,requireOk,welcome});
   async function storeSettings() {
     const stored=Object.fromEntries((await db.prepare('SELECT key,value FROM store_settings').all()).map(row=>[row.key,row.value]));
     return {
@@ -111,6 +116,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
       invoiceEnabled:stored.invoiceEnabled!=='false',
       autoAnswers:stored.autoAnswers!=='false',
       supportEmail:stored.supportEmail || '',
+      trialHours:Number(stored.trialHours) || 72,
     };
   }
   let catalog;
@@ -168,18 +174,17 @@ export async function createApp({ env = process.env, path, workers = true, strip
     await db.prepare('INSERT INTO sessions(token,user_id,expires) VALUES (?,?,?)').run(hash(token),id,Date.now()+sessionLife*1000);
     cookie(res,'yasir_session',token,sessionLife,secure);
   }
-  const orderOf = async (id) => (await db.prepare("SELECT * FROM orders WHERE id=? AND mode='stripe'").get(id));
+  const orderOf = async (id) => (await db.prepare("SELECT * FROM orders WHERE id=? AND mode IN ('stripe','support-invoice')").get(id));
   const userOf = async (id) => (await db.prepare('SELECT * FROM users WHERE id=?').get(id));
   const audit = async (user, action, subject) => (await db.prepare('INSERT INTO audit(actor,action,subject) VALUES (?,?,?)').run(user.email,action,subject));
   function requireUser(user) { requireOk(user,401,'Sign in to continue.'); }
   function requireStaff(user) { requireOk(user && user.role !== 'customer',403,'Staff access required.'); }
   function requireOwner(user) { requireOk(user?.role === 'owner',403,'Owner access required.'); }
   async function oauthDestination(value, plan) {
-    if(value==='trial') return '/trial';
-    if(value==='admin') return '/admin';
-    if(value==='checkout') {
+    if(value==='admin') return '/tv/admin';
+    if(value==='checkout' || value==='trial') {
       const available=plan && (await db.prepare('SELECT id FROM plans WHERE id=? AND enabled=1').get(plan));
-      return available ? '/checkout?plan='+encodeURIComponent(available.id) : '/checkout';
+      return '/'+value+(available?'?plan='+encodeURIComponent(available.id):'');
     }
     return '/account';
   }
@@ -194,7 +199,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
       AND name='StreamHarbor Support' AND id>coalesce((SELECT seen FROM chat_reads WHERE subject=?),0)`).get(identity.key,identity.subject)).total;
   }
   async function trialOf(user) {
-    const trial=(await db.prepare('SELECT status,device,country,note,expires_at,created_at FROM trials WHERE user_id=?').get(user.id));
+    const trial=(await db.prepare('SELECT t.status,t.device,t.country,t.note,t.expires_at,t.created_at,p.plan_name FROM trials t LEFT JOIN trial_plans p ON p.user_id=t.user_id WHERE t.user_id=?').get(user.id));
     if(!trial) return null;
     if(trial.status==='active' && trial.expires_at<=new Date().toISOString()) {
       trial.status='expired';trial.note=null;
@@ -245,6 +250,11 @@ export async function createApp({ env = process.env, path, workers = true, strip
       const get = req.method === 'GET';
       const post = req.method === 'POST';
       const read = get || req.method === 'HEAD';
+      if (read && route === '/admin') {
+        res.writeHead(308,{Location:'/tv/admin'+url.search,'Cache-Control':'no-cache'});
+        res.end();
+        return;
+      }
       const discovery = read && discoveryResponse(route,base,publicPages);
       if (discovery) {
         res.writeHead(200, { 'Content-Type': discovery.type, 'Content-Length': Buffer.byteLength(discovery.body),
@@ -294,8 +304,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
       if (get && route === '/api/bootstrap') {
         const settings=(await storeSettings());
         const whatsapp=settings.whatsappEnabled?settings.whatsappNumber:'';
-        return json(res,{ user, google:Boolean(google), emailCode:Boolean(smtp), payments:Boolean(stripe),
-          whatsapp,invoiceAssistance:Boolean(whatsapp && settings.invoiceEnabled),supportEmail:settings.supportEmail,
+        return json(res,{ user, google:Boolean(google), emailCode:Boolean(smtp), payments:false,
+          whatsapp,invoiceAssistance:settings.invoiceEnabled,supportEmail:settings.supportEmail,trialHours:settings.trialHours,
           regions, channelCount, plans:(await db.prepare('SELECT * FROM plans WHERE enabled=1 ORDER BY months').all()) });
       }
       if (get && route === '/api/health') return json(res,{ up:true });
@@ -304,26 +314,18 @@ export async function createApp({ env = process.env, path, workers = true, strip
         requireOk(regions.includes(country),404,'This country is not listed.');
         return json(res,await regionalPrice(country));
       }
-      if (post && ['/api/register','/api/login'].includes(route)) {
+      if (post && route === '/api/register') {
+        throw new HttpError(400,'Verify your email to create an account.');
+      }
+      if (post && route === '/api/login') {
         limit(req,'auth',12);
         const body = await requestBody(req);
         const email = emailOf(body.email);
         const pass = body.password;
         requireOk(email.length<=254 && emailPattern.test(email) && typeof pass==='string' && pass.length<=128 && pass.length>0,400,'Enter a valid email and password.');
         const account = (await db.prepare('SELECT * FROM users WHERE email=?').get(email));
-        if (route === '/api/register') {
-          const name = field(body.name,80);
-          requireOk(name.length>0 && name.length<=80 && pass.length>=12,400,'Enter a name and use a password with at least 12 characters.');
-          requireOk(!account,409,'This email is already registered.');
-          const encoded = await passwordHash(pass);
-          const id = randomUUID();
-          const created = (await db.prepare('INSERT OR IGNORE INTO users(id,name,email,password) VALUES (?,?,?,?)').run(id,name,email,encoded));
-          requireOk(created.changes,409,'This email is already registered.');
-          await login(res,id);
-        } else {
-          requireOk(await passwordMatches(pass,account?.password),401,'Email or password is incorrect.');
-          await login(res,account.id);
-        }
+        requireOk(await passwordMatches(pass,account?.password),401,'Email or password is incorrect.');
+        await login(res,account.id);
         return json(res,{ ok:true });
       }
       if (post && route === '/api/logout') {
@@ -331,61 +333,29 @@ export async function createApp({ env = process.env, path, workers = true, strip
         cookie(res,'yasir_session','',0,secure);
         return json(res,{ ok:true });
       }
-      if(post && route==='/api/auth/email-code/send') {
-        requireOk(smtp,503,'Email sign-in is currently unavailable.');
-        limit(req,'email-code-send',6);
-        const {email: rawEmail,password}=await requestBody(req);
-        const email=emailOf(rawEmail);
-        requireOk(email.length<=254 && emailPattern.test(email),400,'Enter a valid email address.');
-        const now=Date.now(), id=secret();
-        const account=(await db.prepare('SELECT id,password,role FROM users WHERE email=?').get(email));
-        const passwordValid=!account?.password || (typeof password==='string' && password.length<=128 &&
-          await passwordMatches(password,account.password));
-        const existing=(await db.prepare('SELECT issued FROM email_codes WHERE email=?').get(email));
-        if(account?.role && account.role!=='customer' || !passwordValid || existing?.issued>now-45000) {
-          return json(res,{challenge:id,expiresIn:600},202);
+      const codeRoute=post && route.match(/^\/api\/auth\/(email-code|signup|password-reset)\/(send|verify)$/);
+      if (codeRoute) {
+        requireOk(smtp,503,'Email verification is temporarily unavailable.');
+        const [,flow,step]=codeRoute;
+        const purpose=flow==='signup'?'signup':flow==='password-reset'?'reset':'signin';
+        limit(req,'email-code-'+step,step==='send'?8:24);
+        const body=await requestBody(req);
+        if (step==='send') {
+          const email=emailOf(body.email);
+          requireOk(email.length<=254 && emailPattern.test(email),400,'Enter a valid email address.');
+          return json(res,await emailAuth.send(purpose,email,body.password,body.challenge),202);
         }
-        requireOk((await budget.reserve(now)),503,'The email limit has been reached. Try again later or use another sign-in method.');
-        const code=String(randomInt(1_000_000)).padStart(6,'0');
-        await transaction(db,async ()=>{
-          await db.prepare('DELETE FROM email_codes WHERE expires<=? OR email=?').run(now,email);
-          await db.prepare('INSERT INTO email_codes(id,email,user_id,digest,issued,expires) VALUES (?,?,?,?,?,?)')
-            .run(id,email,account?.id || null,codeDigest(id,code).toString('hex'),now,now+600000);
-        });
-        try {
-          await smtp.sendMail({from:env.MAIL_FROM,to:email,subject:'StreamHarbor TV: Your sign-in code',
-            text:'Your StreamHarbor TV sign-in code is '+code+'. It expires in 10 minutes. If you did not request this, ignore this email.'});
-        } catch(error) {
-          await db.prepare('DELETE FROM email_codes WHERE id=?').run(id);
-          console.error('Sign-in mail:',error.code || error.name);
-          throw new HttpError(503,'Email sign-in is temporarily unavailable.');
+        if (purpose!=='signin') {
+          requireOk(typeof body.password==='string' && body.password.length>=12 && body.password.length<=128,
+            400,'Use a password with 12–128 characters.');
         }
-        return json(res,{challenge:id,expiresIn:600},202);
-      }
-      if(post && route==='/api/auth/email-code/verify') {
-        requireOk(smtp,503,'Email sign-in is currently unavailable.');
-        limit(req,'email-code-verify',18);
-        const {challenge,code}=await requestBody(req);
-        requireOk(typeof challenge==='string' && /^[A-Za-z0-9_-]{43}$/.test(challenge) &&
-          typeof code==='string' && /^\d{6}$/.test(code),400,'Enter your six-digit code.');
-        const row=(await db.prepare('SELECT * FROM email_codes WHERE id=? AND expires>? AND attempts<5').get(challenge,Date.now()));
-        requireOk(row,400,'This code is invalid or expired. Request another code.');
-        if(!timingSafeEqual(Buffer.from(row.digest,'hex'),codeDigest(challenge,code))) {
-          await db.prepare('UPDATE email_codes SET attempts=attempts+1 WHERE id=?').run(challenge);
-          throw new HttpError(400,'This code is invalid or expired. Request another code.');
+        const name=field(body.name,80);
+        if (purpose==='signup') requireOk(name.length>0 && name.length<=80,400,'Enter a display name.');
+        const accountId=await emailAuth.verify(purpose,{challenge:body.challenge,code:body.code,name:purpose==='signup'?name:undefined,password:body.password});
+        if (purpose==='reset') {
+          cookie(res,'yasir_session','',0,secure);
+          return json(res,{ok:true});
         }
-        const accountId=(await transaction(db,async ()=>{
-          requireOk((await db.prepare('DELETE FROM email_codes WHERE id=?').run(challenge)).changes,400,'This code was already used.');
-          const account=(await db.prepare('SELECT id,role FROM users WHERE email=?').get(row.email));
-          if(row.user_id) {
-            requireOk(account?.id===row.user_id && account.role==='customer',403,'Email sign-in is unavailable for this account.');
-            return account.id;
-          }
-          requireOk(!account,409,'Sign in using your existing account.');
-          const id=randomUUID();
-          await db.prepare('INSERT INTO users(id,name,email) VALUES (?,?,?)').run(id,row.email.split('@')[0].slice(0,80),row.email);
-          return id;
-        }));
         await login(res,accountId);
         return json(res,{ok:true});
       }
@@ -439,8 +409,11 @@ export async function createApp({ env = process.env, path, workers = true, strip
           let account=(await db.prepare('SELECT id FROM users WHERE google_id=?').get(profile.sub));
           if (!account) {
             const id=randomUUID(), name=field(profile.name,80).slice(0,80) || email.split('@')[0].slice(0,80);
-            const created=(await db.prepare('INSERT OR IGNORE INTO users(id,name,email,google_id) VALUES (?,?,?,?)').run(id,name,email,profile.sub));
-            requireOk(created.changes,409,'This email already uses password sign-in.');
+            await transaction(db,async()=>{
+              const created=await db.prepare('INSERT OR IGNORE INTO users(id,name,email,google_id) VALUES (?,?,?,?)').run(id,name,email,profile.sub);
+              requireOk(created.changes,409,'This email already uses password sign-in.');
+              await welcome(id,name,email);
+            });
             account={ id };
           }
           await login(res,account.id);
@@ -455,9 +428,11 @@ export async function createApp({ env = process.env, path, workers = true, strip
         return json(res,{ user, trial:(await trialOf(user)), orders:(await db.prepare(`SELECT id,plan_name,months,amount,connections,status,created_at,paid_at,expires_at,
           CASE WHEN status='active' AND expires_at>? THEN access_url END AS access_url,
           CASE WHEN status='active' AND expires_at>? THEN setup_note END AS setup_note,
-          (SELECT code FROM order_discounts WHERE order_id=orders.id) AS coupon,
+          coalesce((SELECT code FROM order_discounts WHERE order_id=orders.id),
+            (SELECT coupon FROM invoice_requests WHERE orders.mode='support-invoice' AND id=orders.payment_ref)) AS coupon,
           (SELECT country FROM order_regions WHERE order_id=orders.id) AS country
-          FROM orders WHERE user_id=? AND mode='stripe' ORDER BY rowid DESC LIMIT 100`).all(new Date().toISOString(),new Date().toISOString(),user.id)) });
+          FROM orders WHERE user_id=? AND mode IN ('stripe','support-invoice') ORDER BY rowid DESC LIMIT 100`).all(new Date().toISOString(),new Date().toISOString(),user.id)),
+          invoices:await db.prepare("SELECT id,plan_name,months,amount,status,created_at FROM invoice_requests WHERE user_id=? ORDER BY rowid DESC LIMIT 25").all(user.id) });
       }
       if (get && route === '/api/order/confirmation') {
         requireUser(user);
@@ -479,10 +454,14 @@ export async function createApp({ env = process.env, path, workers = true, strip
       }
       if (post && route==='/api/trial') {
         requireUser(user);limit(req,'trial',8);
-        const {device,country}=await requestBody(req);
+        const {device,country,planId}=await requestBody(req);
         requireOk(trialDevices.has(device) && regions.includes(country),400,'Choose a listed device and country.');
         await transaction(db,async ()=>{
+          const plan=planId && (typeof planId==='string' && planId.length<=36
+            && await db.prepare('SELECT id,name FROM plans WHERE id=? AND enabled=1').get(planId));
+          requireOk(!planId || plan,404,'This plan is unavailable.');
           requireOk((await db.prepare('INSERT OR IGNORE INTO trials(user_id,device,country) VALUES (?,?,?)').run(user.id,device,country)).changes,409,'A trial has already been requested for this account.');
+          if(plan) await db.prepare('INSERT INTO trial_plans(user_id,plan_id,plan_name) VALUES (?,?,?)').run(user.id,plan.id,plan.name);
           await queueMail(db,'trial-request:'+user.id,user.email,'StreamHarbor TV: Trial request received',
             'We’ve received your trial request. Check the request status at '+new URL('/trial',base).href+'.');
         });
@@ -497,7 +476,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         requireUser(user);
         limit(req,'invoice',8);
         const settings=(await storeSettings());
-        requireOk(settings.whatsappEnabled && settings.whatsappNumber && settings.invoiceEnabled,503,'Invoice requests are unavailable.');
+        requireOk(settings.invoiceEnabled,503,'Invoice requests are unavailable.');
         const body=await requestBody(req);
         requireOk(regions.includes(body.country),400,'Choose a listed country.');
         const {plan,code,total}=(await quote(body));
@@ -512,39 +491,16 @@ export async function createApp({ env = process.env, path, workers = true, strip
           const id='INV-'+randomUUID().slice(0,13).replace('-','').toUpperCase();
           await db.prepare(`INSERT INTO invoice_requests(id,user_id,plan_id,plan_name,months,connections,country,coupon,amount)
             VALUES (?,?,?,?,?,?,?,?,?)`).run(id,user.id,plan.id,plan.name,plan.months,plan.connections,body.country,code,total);
+          await queueMail(db,'invoice:'+id,user.email,'StreamHarbor TV: Invoice request received',
+            'We received your invoice request.\nReference: '+id+'\nPass: '+plan.name+' ('+plan.months+' month(s))\nQuoted total: EUR '
+            +(total/100).toFixed(2)+'\nNo payment has been taken. Continue with your reference in Live Chat or WhatsApp.');
           return id;
         }));
-        return json(res,{id:invoice,whatsapp:settings.whatsappNumber,total},201);
+        return json(res,{id:invoice,whatsapp:settings.whatsappEnabled?settings.whatsappNumber:'',total},201);
       }
       if (post && route === '/api/checkout') {
         requireUser(user);
-        limit(req,'checkout',15);
-        requireOk(stripe,503,'Online payments are currently unavailable.');
-        const body = await requestBody(req);
-        requireOk(regions.includes(body.country),400,'Choose a listed country.');
-        requireOk(body.acceptedTerms===true,400,'Confirm the store policies before continuing.');
-        const { plan, code, subtotal, discount, total } = (await quote(body));
-        requireOk(body.expectedTotal===total,409,'The price changed. Review the updated total before paying.');
-        const id=randomUUID();
-        await transaction(db,async ()=>{
-          await db.prepare("INSERT INTO orders(id,user_id,plan_id,plan_name,months,amount,connections,mode) VALUES (?,?,?,?,?,?,?,'stripe')")
-            .run(id,user.id,plan.id,plan.name,plan.months,total,plan.connections);
-          if(discount) await db.prepare('INSERT INTO order_discounts(order_id,code,subtotal,discount) VALUES (?,?,?,?)').run(id,code,subtotal,discount);
-          await db.prepare('INSERT INTO order_regions(order_id,country) VALUES (?,?)').run(id,body.country);
-        });
-        try {
-          const checkout = await stripe.checkout.sessions.create({ mode:'payment',customer_email:user.email,metadata:{ orderId:id },
-            line_items:[{ quantity:1,price_data:{ currency:'eur',unit_amount:total,product_data:{ name:'StreamHarbor TV · '+plan.name+' pass',
-              ...(code ? {description:'Coupon '+code+' applied.'} : {}) } } }],
-            success_url:new URL('/order-confirmation?order='+encodeURIComponent(id),base).href,
-            cancel_url:new URL('/checkout?plan='+encodeURIComponent(plan.id),base).href }, { idempotencyKey:id });
-          await db.prepare('UPDATE orders SET payment_ref=? WHERE id=?').run(checkout.id,id);
-          return json(res,{ url:checkout.url, orderId:id });
-        } catch(error) {
-          await markFailed((await orderOf(id)));
-          console.error('Stripe checkout:',error.code || error.name);
-          throw new HttpError(502,'Payment provider unavailable. Please try again.');
-        }
+        throw new HttpError(410,'Online checkout has ended. Prepare an invoice to continue.');
       }
       if (get && route === '/api/chat/unread') return json(res,{ unread:(await unread(chatIdentity(req,user))) });
       if (post && route === '/api/chat/read') {
@@ -589,29 +545,54 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const subject=chatIdentity(req,user)?.key;
         return json(res,{ messages:records, staffTyping:Boolean(subject && typingExpiry.get(subject)>Date.now()) });
       }
+      if (get && route === '/api/admin/integrations') {
+        requireOwner(user);
+        const [database,mail,settings]=await Promise.allSettled([
+          db.prepare('SELECT 1 AS ready').get(),smtp?.verify?Promise.resolve().then(()=>smtp.verify()):undefined,storeSettings(),
+        ]);
+        const whatsapp=settings.status==='fulfilled' && settings.value.whatsappEnabled && settings.value.whatsappNumber;
+        const mailState=!smtp?'unconfigured':!smtp.verify?'configured':mail.status==='fulfilled'?'connected':'unavailable';
+        return json(res,{checks:[
+          {label:cloud?'Turso database':'SQLite database',state:database.status==='fulfilled' && database.value.ready===1?'connected':'unavailable',
+            detail:cloud?'Database read check on the configured Turso connection.':'Database read check on the local store.',
+            ...(cloud?{url:'https://turso.tech/app'}:{})},
+          {label:env.BREVO_API_KEY?'Brevo email':'Transactional email',state:mailState,
+            detail:mailState==='unavailable'?'The provider did not confirm authentication. Check the credentials and permissions.':'Provider authentication check; no email sent.',
+            ...(env.BREVO_API_KEY?{url:'https://app.brevo.com/'}:{})},
+          {label:'Google sign-in',state:google?'configured':'unconfigured',
+            detail:google?'Callback: '+google.redirect:'No Google OAuth client configured.',url:'https://console.cloud.google.com/'},
+          {label:'Stripe payments',state:stripe?'configured':'unconfigured',
+            detail:stripe?'Payment keys are set. Webhook and payments are not tested here.':'No Stripe credentials configured.',url:'https://dashboard.stripe.com/'},
+          {label:'WhatsApp support',state:whatsapp?'configured':'unconfigured',
+            detail:whatsapp?'Enabled on the storefront. The link opens WhatsApp.':'Disabled or missing a public support number.',
+            ...(whatsapp?{url:'https://wa.me/'+whatsapp}:{})},
+        ]});
+      }
       if (get && route === '/api/admin') {
         requireStaff(user);
         const owner=user.role==='owner';
         const stats = (await db.prepare(`SELECT (SELECT count(*) FROM users WHERE role='customer') AS customers,
           count(CASE WHEN status='paid' THEN 1 END) AS waiting,
           count(CASE WHEN status='active' AND expires_at>? THEN 1 END) AS active,
-          coalesce(sum(CASE WHEN status IN ('paid','active') AND mode='stripe' THEN amount ELSE 0 END),0) AS collected
-          FROM orders WHERE mode='stripe'`).get(new Date().toISOString()));
+          coalesce(sum(CASE WHEN status IN ('paid','active') THEN amount ELSE 0 END),0) AS collected
+          FROM orders WHERE mode IN ('stripe','support-invoice')`).get(new Date().toISOString()));
         const pendingTrials=(await db.prepare("SELECT count(*) AS total FROM trials WHERE status='pending'").get()).total;
         const openInvoices=(await db.prepare("SELECT count(*) AS total FROM invoice_requests WHERE status='requested'").get()).total;
         const openChats=(await db.prepare(`SELECT count(*) AS total FROM messages m
           WHERE m.sender='visitor' AND m.id IN (SELECT max(id) FROM messages
           WHERE name!='StreamHarbor Assistant' OR sender='visitor' GROUP BY coalesce(user_id,guest_id))`).get()).total;
         const orderActivity=(await db.prepare(`SELECT substr(created_at,1,10) AS day,count(*) AS total FROM orders
-          WHERE mode='stripe' AND created_at >= datetime('now','start of day','-13 days') GROUP BY day ORDER BY day`).all());
-        return json(res,{ stats, user, overview:{ pendingTrials,openChats,openInvoices,orderActivity },
-          settings:owner?(await storeSettings()):null,
+          WHERE mode IN ('stripe','support-invoice') AND created_at >= datetime('now','start of day','-13 days') GROUP BY day ORDER BY day`).all());
+        const settings=await storeSettings();
+        return json(res,{ stats, user, overview:{ pendingTrials,openChats,openInvoices,orderActivity },trialHours:settings.trialHours,
+          settings:owner?settings:null,
           emailUsage:owner?{...(await budget.status()),configured:Boolean(smtp)}:null,
-          invoices:(await db.prepare(`SELECT i.*,u.name,u.email FROM invoice_requests i JOIN users u ON u.id=i.user_id
+          invoices:(await db.prepare(`SELECT i.*,u.name,u.email,o.id AS order_id FROM invoice_requests i JOIN users u ON u.id=i.user_id
+            LEFT JOIN orders o ON o.mode='support-invoice' AND o.payment_ref=i.id
             ORDER BY i.rowid DESC LIMIT 100`).all()),
           orders:(await db.prepare(`SELECT orders.id,orders.plan_name,orders.months,orders.amount,orders.status,orders.created_at,
-            orders.expires_at,users.email,users.name,order_discounts.code AS coupon FROM orders JOIN users ON users.id=orders.user_id
-            LEFT JOIN order_discounts ON order_discounts.order_id=orders.id WHERE orders.mode='stripe' ORDER BY orders.rowid DESC LIMIT 100`).all()),
+            orders.expires_at,orders.mode,users.email,users.name,order_discounts.code AS coupon FROM orders JOIN users ON users.id=orders.user_id
+            LEFT JOIN order_discounts ON order_discounts.order_id=orders.id WHERE orders.mode IN ('stripe','support-invoice') ORDER BY orders.rowid DESC LIMIT 100`).all()),
           threads:(await db.prepare(`SELECT coalesce(m.user_id,m.guest_id) AS id, m.body, m.created_at, m.sender,
             coalesce(u.name,'Guest') AS name, u.email FROM messages m LEFT JOIN users u ON u.id=m.user_id
             WHERE m.id IN (SELECT max(id) FROM messages WHERE name!='StreamHarbor Assistant' OR sender='visitor'
@@ -620,11 +601,11 @@ export async function createApp({ env = process.env, path, workers = true, strip
           coupons:owner ? (await db.prepare(`SELECT coupons.*, (SELECT count(*) FROM order_discounts d JOIN orders o ON o.id=d.order_id
             WHERE d.code=coupons.code AND o.status IN ('paid','active','refunded')) AS redeemed FROM coupons ORDER BY rowid DESC LIMIT 200`).all()) : [],
           users:owner ? (await db.prepare('SELECT id,name,email,role,created_at FROM users ORDER BY rowid DESC LIMIT 100').all()) : [],
-          trials:(await db.prepare(`SELECT trials.user_id,trials.status,trials.device,trials.country,trials.expires_at,trials.created_at,users.name,users.email
-            FROM trials JOIN users ON users.id=trials.user_id ORDER BY trials.rowid DESC LIMIT 100`).all()),
+          trials:(await db.prepare(`SELECT trials.user_id,trials.status,trials.device,trials.country,trials.expires_at,trials.created_at,users.name,users.email,trial_plans.plan_name
+            FROM trials JOIN users ON users.id=trials.user_id LEFT JOIN trial_plans ON trial_plans.user_id=trials.user_id ORDER BY trials.rowid DESC LIMIT 100`).all()),
           audit:owner ? (await db.prepare('SELECT actor,action,subject,created_at FROM audit ORDER BY id DESC LIMIT 100').all()) : [],
           mail:owner ? (await db.prepare(`SELECT recipient,subject,status,attempts,created_at FROM mail WHERE NOT EXISTS
-            (SELECT 1 FROM orders WHERE orders.mode!='stripe' AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)
+            (SELECT 1 FROM orders WHERE orders.mode NOT IN ('stripe','support-invoice') AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)
             ORDER BY id DESC LIMIT 100`).all()) : [] });
       }
       if (route === '/api/admin/chat' && (get || post)) {
@@ -676,8 +657,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const id=field(body.id,36), action=body.action, note=field(body.note,1500);
         requireOk(id && ['active','declined'].includes(action) && note.length<=1500 &&
           (action==='declined' || note),400,'Enter setup instructions to activate this trial.');
-        const expires=action==='active'?new Date(Date.now()+86400_000).toISOString():null;
         await transaction(db,async ()=>{
+          const expires=action==='active'?new Date(Date.now()+(await storeSettings()).trialHours*3_600_000).toISOString():null;
           requireOk((await db.prepare("UPDATE trials SET status=?,note=?,expires_at=? WHERE user_id=? AND status='pending'").run(action,note || null,expires,id)).changes,409,'This trial was already reviewed.');
           await audit(user,'trial.'+action,id);
           await queueMail(db,'trial-decision:'+id,(await userOf(id)).email,action==='active'?'StreamHarbor TV: Your trial is ready':'StreamHarbor TV: Trial request update',
@@ -687,13 +668,14 @@ export async function createApp({ env = process.env, path, workers = true, strip
       }
       if (post && route === '/api/admin/refund') {
         requireOwner(user);
-        const order=(await orderOf(field((await requestBody(req)).id,36)));
+        const body=await requestBody(req);
+        const order=(await orderOf(field(body.id,36)));
         requireOk(order && ['paid','active'].includes(order.status),409,'This order cannot be refunded.');
         if (order.mode==='stripe') {
           requireOk(stripe && order.payment_ref,503,'Stripe is not available.');
           const refund=await stripe.refunds.create({ payment_intent:order.payment_ref },{ idempotencyKey:'refund-'+order.id });
           requireOk(refund.status==='succeeded',409,'Stripe has not confirmed the refund. Check the Stripe Dashboard.');
-        }
+        } else requireOk(body.refundedOffline===true,400,'Confirm that the refund was already sent outside StreamHarbor TV.');
         await transaction(db,async ()=>{
           if (!(await db.prepare("UPDATE orders SET status='refunded',access_url=NULL,setup_note=NULL WHERE id=? AND status IN ('paid','active')").run(order.id)).changes) return;
           await audit(user,'order.refunded',order.id);
@@ -727,19 +709,44 @@ export async function createApp({ env = process.env, path, workers = true, strip
       }
       if(post && route==='/api/admin/settings') {
         requireOwner(user);
-        const {whatsappNumber,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail}=await requestBody(req);
+        const {whatsappNumber,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail,trialHours}=await requestBody(req);
         const phone=normalizePhone(whatsappNumber), email=emailOf(supportEmail);
         requireOk((phone ? phonePattern.test(phone) : whatsappEnabled===false) &&
           [whatsappEnabled,invoiceEnabled,autoAnswers].every(value=>typeof value==='boolean') &&
+          (trialHours===undefined || Number.isInteger(trialHours) && trialHours>=1 && trialHours<=168) &&
           (!email || (email.length<=254 && /^[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email))),
           400,'Enter a valid international WhatsApp number and optional support email.');
         await transaction(db,async ()=>{
           const save=db.prepare('INSERT INTO store_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
           for(const [key,value] of Object.entries({whatsappNumber:phone,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail:email})) await save.run(key,String(value));
+          if(trialHours!==undefined) await save.run('trialHours',String(trialHours));
           await audit(user,'settings.updated','support');
         });
         catalog=undefined;
         return json(res,{settings:(await storeSettings())});
+      }
+      if (post && route==='/api/admin/invoice/paid') {
+        requireOwner(user);
+        const {id,received}=await requestBody(req);
+        requireOk(typeof id==='string' && /^INV-[0-9A-F]{12}$/.test(id) && received===true,400,'Confirm receipt of the offline payment.');
+        const orderId=await transaction(db,async()=>{
+          const invoice=await db.prepare('SELECT i.*,u.email FROM invoice_requests i JOIN users u ON u.id=i.user_id WHERE i.id=?').get(id);
+          requireOk(invoice,404,'Invoice request not found.');
+          const existing=await db.prepare("SELECT id FROM orders WHERE mode='support-invoice' AND payment_ref=?").get(id);
+          if(existing) return existing.id;
+          requireOk(invoice.status!=='closed',409,'Reopen this invoice request before recording payment.');
+          const order=randomUUID();
+          await db.prepare("INSERT INTO orders(id,user_id,plan_id,plan_name,months,amount,connections,mode,status,payment_ref,paid_at) VALUES (?,?,?,?,?,?,?,'support-invoice','paid',?,?)")
+            .run(order,invoice.user_id,invoice.plan_id,invoice.plan_name,invoice.months,invoice.amount,invoice.connections,id,new Date().toISOString());
+          await db.prepare('INSERT INTO order_regions(order_id,country) VALUES (?,?)').run(order,invoice.country);
+          await db.prepare("UPDATE invoice_requests SET status='closed' WHERE id=?").run(id);
+          await audit(user,'invoice.payment-recorded',id);
+          await queueMail(db,'receipt:'+order,invoice.email,'StreamHarbor TV: Payment confirmed',
+            'We recorded payment for your invoice.\nInvoice: '+id+'\nPass: '+invoice.plan_name+'\nAmount paid: EUR '+(invoice.amount/100).toFixed(2)
+            +'\nYour device setup will appear after activation.\n'+new URL('/order-confirmation?order='+encodeURIComponent(order),base).href);
+          return order;
+        });
+        return json(res,{orderId});
       }
       if(post && route==='/api/admin/invoice') {
         requireStaff(user);
@@ -748,6 +755,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         requireOk(typeof id==='string' && /^INV-[0-9A-F]{12}$/.test(id) && ['requested','contacted','closed'].includes(status) &&
           memo.length<=1000,400,'Invalid invoice update.');
         await transaction(db,async ()=>{
+          requireOk(!(await db.prepare("SELECT id FROM orders WHERE mode='support-invoice' AND payment_ref=?").get(id)),409,'This invoice has a recorded payment. Manage the linked order instead.');
           requireOk((await db.prepare('UPDATE invoice_requests SET status=?,staff_note=? WHERE id=?').run(status,memo,id)).changes,404,'Invoice request not found.');
           await audit(user,'invoice.'+status,id);
         });

@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import nodemailer from 'nodemailer';
 import Stripe from 'stripe';
 import { transaction } from './store.js';
+import { queuedMail } from './mail-templates.js';
 
 const derive = promisify(scrypt);
 const forexMemo=new Map();
@@ -52,7 +53,8 @@ export function brevoMailer(apiKey, sender, send=fetch) {
   }
   return {
     verify:()=>request('account'),
-    sendMail:({to,subject,text})=>request('smtp/email',{sender:from,to:[{email:to}],subject,textContent:text}),
+    sendMail:({to,subject,text,html})=>request('smtp/email',{sender:from,to:[{email:to}],subject,textContent:text,
+      ...(html?{htmlContent:html}:{})}),
   };
 }
 
@@ -111,13 +113,13 @@ export function startMailWorker(db, smtp, from, base, budget) {
       const now = new Date();
       const threshold = new Date(now.valueOf() + 3 * 86400_000);
       const expiring = (await db.prepare(`SELECT orders.id,users.email,orders.expires_at FROM orders JOIN users ON users.id=orders.user_id
-        WHERE orders.mode='stripe' AND orders.status='active' AND expires_at BETWEEN ? AND ?
+        WHERE orders.mode IN ('stripe','support-invoice') AND orders.status='active' AND expires_at BETWEEN ? AND ?
         AND NOT EXISTS (SELECT 1 FROM mail WHERE message_key='expiry:' || orders.id) LIMIT 100`).all(now.toISOString(),threshold.toISOString()));
       for (const order of expiring) await queueMail(db, 'expiry:' + order.id, order.email, 'StreamHarbor TV: Your pass expires soon',
         'Your current pass expires on ' + order.expires_at.slice(0,10) + '. You can choose a new pass at ' + new URL('/#plans',base).href);
       if (!smtp) return;
       const pending = (await db.prepare(`SELECT * FROM mail WHERE status='queued' AND next_attempt <= ? AND NOT EXISTS
-        (SELECT 1 FROM orders WHERE orders.mode!='stripe' AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)
+        (SELECT 1 FROM orders WHERE orders.mode NOT IN ('stripe','support-invoice') AND substr(mail.message_key,instr(mail.message_key,':')+1)=orders.id)
         ORDER BY id LIMIT 10`).all(Date.now()));
       for (const message of pending) {
         if(stopping) break;
@@ -130,7 +132,9 @@ export function startMailWorker(db, smtp, from, base, budget) {
           break;
         }
         try {
-          await smtp.sendMail({ from, to: message.recipient, subject: message.subject, text: message.body });
+          await smtp.sendMail({from,to:message.recipient,...queuedMail({
+            base,key:message.message_key,subject:message.subject,text:message.body,
+          })});
           await db.prepare("UPDATE mail SET status='sent',attempts=attempts+1 WHERE id=?").run(message.id);
         } catch (error) {
           const count = message.attempts + 1;

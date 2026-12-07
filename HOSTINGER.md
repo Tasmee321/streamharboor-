@@ -7,7 +7,7 @@ Connect the claimed domain `streamharbortv.com` to the Node.js web app in hPanel
 1. Choose **Import your Git repository** and connect GitHub. Select [Tasmee321/streamharboor-](https://github.com/Tasmee321/streamharboor-), branch `main`.
 2. Use Node.js **24.x** and npm. If asked for the project directory, use the repository root. If asked for a framework, choose **Other** or **Custom Node.js**, if offered. This project serves HTML, CSS and JavaScript directly from Node and does not produce a separate frontend build.
 3. Use `npm ci` for dependency installation, if the wizard provides that field. In the Node.js build settings, set **Entry file** to **src/hostinger.cjs**, **Build command** to **None**, and leave **Output directory** empty. LiteSpeed loads the entry via CommonJS; the entry imports the ESM application. Keep the port assigned by the host. For direct execution outside LiteSpeed, use `npm start`.
-4. Add the required environment variables below, then deploy. When TLS is active, check [the health endpoint](https://streamharbortv.com/api/health) for `{"up":true}` and sign in at [Admin](https://streamharbortv.com/admin).
+4. Add the required environment variables below, then deploy. When TLS is active, check [the health endpoint](https://streamharbortv.com/api/health) for `{"up":true}` and sign in at [Admin](https://streamharbortv.com/tv/admin).
 
 | Required environment variable | Value |
 | --- | --- |
@@ -24,7 +24,9 @@ Use the same Turso database if you want to retain its orders, accounts and setti
 ## Optional integrations
 
 - **Google:** Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Register `https://streamharbortv.com/api/oauth/google/callback` under **Authorized redirect URIs** in Google Auth Platform.
-- **Brevo:** Set `BREVO_API_KEY` and a verified sender as `MAIL_FROM`. Email uses HTTPS. The application defaults to a shared limit of 300 send attempts per rolling 24 hours.
-- **Stripe:** Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. Register `https://streamharbortv.com/api/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, and `checkout.session.expired`. Test the integration before accepting live payments.
+- **Brevo:** Keep `BREVO_API_KEY` and the verified sender as `MAIL_FROM`. Branded OTPs, welcome messages and order notices use the same HTTPS integration and the shared daily budget. No Brevo template IDs are required.
+- **Legacy Stripe:** New online checkout is disabled. If you have past Stripe orders, retain the existing credentials and webhook to finish in-flight payments or handle old refunds. New orders use offline invoice requests.
+
+In **Admin → Settings**, set the public WhatsApp number and trial duration (72 hours by default). **Admin → Integrations** checks the database and email provider without sending mail and identifies the other configured services.
 
 If using a temporary or `www` address instead, use that exact HTTPS origin consistently in `APP_URL`, Google and Stripe.

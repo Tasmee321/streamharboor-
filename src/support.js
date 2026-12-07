@@ -8,7 +8,7 @@ const routes=[
     'Für eine neue Rechnung nutzen Sie die Option an der Kasse, wenn sie angezeigt wird. Teilen Sie bei einer bezahlten Bestellung nur die Bestellnummer mit.',
     'Pour une nouvelle facture, utilisez l’option au paiement si elle est affichée. Pour une commande payée, communiquez uniquement son numéro.']],
   ['trial',/\b(trial|try for free|free test|essai|probeabo|testangebot|testzugang|trail)\b/u,'/trial','Request a trial',[
-    'You can request one 24-hour trial per account without a card. The trial starts when the team activates it and posts setup details.',
+    'You can request one free trial per account without a card. The trial page shows the current duration. It starts when the team activates it and posts setup details.',
     'Sie können pro Konto einen 24-Stunden-Test ohne Karte anfragen. Die Laufzeit beginnt nach Freischaltung.',
     'Demandez un essai de 24 heures par compte, sans carte. Il commence après activation par notre équipe.']],
   ['coupon',/\b(coupons?|promo\w*|discount|voucher|rabatt\w*|gutschein\w*|remise|reduction)\b/u,'/plans','View plans',[

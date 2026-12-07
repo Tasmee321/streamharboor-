@@ -11,9 +11,9 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open [Storefront](http://127.0.0.1:3000/), [My account](http://127.0.0.1:3000/account), or [Admin](http://127.0.0.1:3000/admin). Use the configured origin exactly: local requests from a different origin are rejected. The server watches backend files; refresh for storefront and style changes.
+Open [Storefront](http://127.0.0.1:3000/), [My account](http://127.0.0.1:3000/account), or [Admin](http://127.0.0.1:3000/tv/admin). Use the configured origin exactly: local requests from a different origin are rejected. The server watches backend files; refresh for storefront and style changes.
 
-Without Stripe credentials the storefront, account, price review, coupon entry, and support work locally, but checkout does not accept payment. Real paid orders require a verified Stripe webhook.
+The storefront prepares invoice requests without taking online payments. An owner records payment only after confirming receipt outside the website.
 
 ## Deploy on Hostinger
 
@@ -27,19 +27,19 @@ On a fresh database, copy `.env.example` to `.env`, set `OWNER_EMAIL` and a stro
 
 - **Plans:** Initial prices are €12.99, €25.99, €39.99 and €54.99 for 1, 3, 6 and 12 months. Edit prices, names, connections and visibility in the owner panel. Existing orders keep their original terms. Currency is EUR.
 - **Coupons:** In **Admin → Coupons**, create or disable percentage discounts and set an optional last valid date (UTC). Checkout validates the code against the chosen pass and recalculates the total on the server. Paid orders retain the discount applied at purchase.
-- **WhatsApp and invoice requests:** Set the initial support number with `WHATSAPP_NUMBER`, or edit it in **Admin → Settings**. Checkout prepares a request and shows a WhatsApp draft; the customer chooses whether to send it. Staff track requests in **Admin → Invoices**. A request is not an invoice or a payment.
-- **Trial:** Customers request one 24-hour trial per account without a card at `/trial`. Staff review requests in **Admin → Trials**. The timer starts when staff enter provider setup instructions and activate the trial.
+- **Invoice requests:** Customers prepare a reference and follow up in Live Chat or WhatsApp. Set the public WhatsApp number with `WHATSAPP_NUMBER` or **Admin → Settings**. An owner can record an offline payment in **Admin → Invoices**; staff then activate the linked order.
+- **Trial:** Each plan links to a free trial. Default duration is 72 hours, editable in **Admin → Settings**. Customers get one request per account. The timer starts at approval, and changing the duration does not change existing expiry dates.
 - **Countries and pricing:** Configure offered country choices with `REGIONS`. Browser locale supplies an initial choice where available, and customers can override it. Frankfurter supplies cached local-currency estimates; actual checkout totals and payments are in EUR. Only set `VERIFIED_CHANNEL_COUNT` when the provider has confirmed the number.
 - **Support and content:** The storefront chat provides quick device/order answers, automatic receipt confirmation, and a red unread badge for staff replies. Device guides are at `/help`. Review the draft terms, privacy and refund pages against your actual business and market before publishing.
-- **Stripe:** Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. Register `/api/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`. Verify integration in staging before live deployment. Checkout buys a fixed-term pass with no automatic renewal. Revoking any provider-side access after a refund requires operator action.
+- **Legacy Stripe:** Keep existing credentials and verified webhooks for historical Stripe orders. New orders are invoice-only. Revoking provider-side access after a refund still requires operator action.
 - **Google:** Register an OAuth web application, configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and allow the exact `APP_URL/api/oauth/google/callback` URL on the Google client. Google sign-in returns visitors to their checkout, trial, or admin entry point. Existing password accounts are not silently linked to Google.
-- **Email and sign-in codes:** Set `BREVO_API_KEY` and `MAIL_FROM`, or use SMTP on a host that allows it. Customers can request six-digit email codes; these expire in 10 minutes and are single-use. Existing password accounts must also supply their password on the email-code tab. Staff accounts use their existing sign-in method. The app queues order-confirmation, activation, payment failure, refund and expiry emails. **Admin → Email** shows delivery status.
+- **Email and sign-in codes:** Set `BREVO_API_KEY` and `MAIL_FROM`, or use SMTP where allowed. Signup, customer password recovery and email sign-in use six-digit codes that expire after 10 minutes. Existing password accounts must supply their password on the email-code sign-in path. Recovery revokes existing sessions. Staff continue to use password sign-in. Branded welcome, invoice, confirmation, activation, refund and expiry messages include plain-text alternatives. **Admin → Email** shows queued delivery status.
 - **Provider setup:** See [Google OAuth and Brevo Free setup](INTEGRATIONS.md) for the callback URI, sender verification, SMTP authentication and the 300-per-day limit.
-- **Cart and confirmations:** The browser cart holds one pass per checkout and uses server prices by plan ID. Customers can follow the confirmation link after payment or from their account. The order is not shown as confirmed until Stripe verifies payment.
-- **Public pages:** `/plans`, `/devices`, `/faq`, `/how-it-works`, `/about`, and `/contact` have their own URLs. The language selector offers automatic browser selection plus English, German and French.
+- **Cart and confirmations:** The browser cart holds one pass and uses server prices by plan ID. Customers can follow the confirmation link after offline payment is recorded, or open the order from their account.
+- **Public pages:** `/plans`, `/devices`, `/faq`, `/how-it-works`, `/billing`, `/streaming-checklist`, `/about`, and `/contact` have their own URLs. The language selector offers automatic browser selection plus English, German and French.
 - **Activation:** Staff manually post a setup note and/or HTTPS access link against a paid order. The pass starts at activation. No streaming catalogue, playback or automatic provisioning is configured. Use your own authorized provider and verified device instructions.
 - **Localization:** Storefront copy, plan pricing and core customer controls support English, German and French. Operational copy, admin tools and transactional emails are currently English.
-- **Before public launch:** Set the canonical HTTPS `APP_URL`, use a reverse proxy and persistent storage, back up `data/`, verify provider/device claims, publish your business's privacy and refund terms, and exercise Stripe, Google and SMTP in staging. Local test data and credentials must not be deployed. Add verified email/password recovery before public onboarding.
+- **Before public launch:** Set the canonical HTTPS `APP_URL`, use persistent storage and back it up, verify provider/device claims, publish your business's privacy and refund terms, and test Google and transactional email in staging. Never deploy local test data or credentials.
 
 ## Verification
 

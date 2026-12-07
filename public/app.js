@@ -1,5 +1,6 @@
-import { api, t, translate, setLanguage, currentLanguage, languagePreference, toMoney, duration, streams, planName, safe, preferredCountry, regionRate, estimate } from './i18n.js';
+import { api, t, translate, setLanguage, currentLanguage, languagePreference, toMoney, duration, streams, planName, safe, preferredCountry, regionRate, estimate, setTrialHours } from './i18n.js';
 import { cartPass, setCart, updateCart, whatsappHref } from './site-pages.js';
+import { mountWhatsApp } from './whatsapp.js';
 
 const $ = (selector) => document.querySelector(selector);
 const icon = (name) => '<svg aria-hidden="true" class="icon"><use href="#i-'+name+'"/></svg>';
@@ -94,7 +95,8 @@ function openPlan(id) {
     +(estimate(plan.amount,localQuote)?'<p class="local-amount">'+safe(t('approxPrice')+' '+estimate(plan.amount,localQuote))+'</p>':'')
     +'<ul class="plan-features">'+[streams(plan.connections),t('guide'),t('noAutoRenew'),t('couponAtCheckout')].map(value=>'<li>'+icon('check')+safe(value)+'</li>').join('')
     +'</ul><button class="button" type="button" id="add-cart-plan">'+safe(t(cartPass()&&cartPass()!==plan.id?'replaceCart':'addCart'))+icon('arrow')+'</button>'
-    +'<a class="button button-outline plan-direct" href="/checkout?plan='+encodeURIComponent(plan.id)+'">'+safe(t('continueCheckout'))+'</a>';
+    +'<a class="button button-outline plan-direct" href="/checkout?plan='+encodeURIComponent(plan.id)+'">'+safe(t('prepareInvoice'))+'</a>'
+    +'<a class="member-link trial-link" href="/trial?plan='+encodeURIComponent(plan.id)+'">'+safe(t('planTrial'))+'</a>';
   $('#add-cart-plan').onclick=()=>{setCart(plan.id);location.assign('/cart');};
   planGrid.querySelector('[data-pass-card="'+CSS.escape(id)+'"]').classList.add('selected');
   planDialog.showModal();
@@ -128,12 +130,13 @@ function renderPlans() {
       +'</p><ul class="plan-features">'+features.map(v=>'<li>'+icon('check')+safe(v)+'</li>').join('')
       +(savings>0?'<li class="plan-saving">'+icon('check')+safe(t('savings').replace('{percent}',String(savings)))+'</li>':'')
       +'</ul><button type="button" aria-haspopup="dialog" aria-label="'+safe(t('viewPlan')+' · '+planName(plan))+'" class="button'+(best?'':' button-outline')+'">'
-      +safe(t('viewPlan'))+icon('arrow')+'</button></article>';
+      +safe(t('viewPlan'))+icon('arrow')+'</button><a class="member-link trial-link" href="/trial?plan='+encodeURIComponent(plan.id)+'">'+safe(t('planTrial'))+'</a></article>';
   }).join('');
   compareTable(featured);
 }
 function applyLanguage() {
   translate();
+  mountWhatsApp(whatsapp);
   for(const link of document.querySelectorAll('[data-account-link]')){
     link.dataset.t=user?'myAccount':'signIn';
     link.textContent=t(link.dataset.t);
@@ -253,7 +256,17 @@ $('#chat-form').addEventListener('submit',async event=>{
   catch (error) { $('#chat-error').textContent=error.message; }
   finally { button.disabled=false; }
 });
-if (new URLSearchParams(location.search).has('chat')) $('#chat-fab').click();
+const chatQuery=new URLSearchParams(location.search);
+if(chatQuery.has('chat')){
+  $('#chat-fab').click();
+  const invoice=chatQuery.get('invoice');
+  if(/^INV-[0-9A-F]{12}$/.test(invoice || '')){
+    chatView('messages');
+    const input=$('#chat-message');
+    input.value=t('invoiceChatDraft')+' '+invoice;
+    input.focus();
+  }
+}
 applyLanguage();
 updateCart();
 setInterval(checkUnread,5000);
@@ -262,6 +275,7 @@ checkUnread();
 $('#language').addEventListener('change',()=>paintUnread(unreadCount));
 try {
   const boot=await api('/api/bootstrap');({plans,user,channelCount,regions,whatsapp}=boot);
+  setTrialHours(boot.trialHours);
   requestedCountry=preferredCountry(regions);applyLanguage();paintUnread(unreadCount);await refreshRate();
 }
 catch { planError=true;renderPlans(); }
