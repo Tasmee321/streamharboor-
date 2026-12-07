@@ -113,6 +113,20 @@ export async function createApp({ env = process.env, path, workers = true, strip
       supportEmail:stored.supportEmail || '',
     };
   }
+  let catalog;
+  function publicCatalog() {
+    if (catalog && catalog.expires>Date.now()) return catalog.data;
+    const data=Promise.all([
+      db.prepare('SELECT name,months,amount,connections FROM plans WHERE enabled=1 ORDER BY months').all(),
+      storeSettings(),
+    ]).then(([plans,settings])=>({plans,settings})).catch(error=>{
+      if (catalog?.data===data) catalog=undefined;
+      console.error('Public catalog:',error.code || error.name);
+      return undefined;
+    });
+    catalog={expires:Date.now()+60000,data};
+    return data;
+  }
   try {
     if (env.OWNER_EMAIL || env.OWNER_PASSWORD) {
       const email = emailOf(env.OWNER_EMAIL);
@@ -241,8 +255,13 @@ export async function createApp({ env = process.env, path, workers = true, strip
       if (read && staticFiles.has(route)) {
         const file = staticFiles.get(route);
         try {
-          let bytes = await readFile(new URL(file,publicRoot));
-          if (route === '/' || publicPages.has(route)) bytes=Buffer.from(renderPublicHtml(bytes.toString('utf8'),route,base,publicPages));
+          const [fileBytes,catalogData]=await Promise.all([
+            readFile(new URL(file,publicRoot)),route === '/' || route === '/plans' ? publicCatalog() : undefined,
+          ]);
+          const bytes=route === '/' || publicPages.has(route)
+            ? Buffer.from(renderPublicHtml(fileBytes.toString('utf8'),route,base,publicPages,catalogData))
+            : fileBytes;
+          if (route === '/') res.setHeader('Link','<'+new URL('/llms.txt',base).href+'>; rel="alternate"; type="text/plain"');
           const type = file.split('.').at(-1);
           const cache = file.endsWith('-v1.webp') ? 'public,max-age=31536000,immutable'
             : type === 'webp' || type === 'woff2' ? 'public,max-age=86400' : 'no-cache';
@@ -703,6 +722,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
             await audit(user,'plan.updated',id);
           }
         });
+        catalog=undefined;
         return json(res,{ ok:true });
       }
       if(post && route==='/api/admin/settings') {
@@ -718,6 +738,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
           for(const [key,value] of Object.entries({whatsappNumber:phone,whatsappEnabled,invoiceEnabled,autoAnswers,supportEmail:email})) await save.run(key,String(value));
           await audit(user,'settings.updated','support');
         });
+        catalog=undefined;
         return json(res,{settings:(await storeSettings())});
       }
       if(post && route==='/api/admin/invoice') {

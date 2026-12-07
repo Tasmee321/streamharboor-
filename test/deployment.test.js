@@ -47,7 +47,12 @@ test('the discovery endpoints and public page HTML expose only public content', 
   const index=await home.text();
   const ld=JSON.parse(index.match(/<script type="application\/ld\+json">(.*)<\/script>/)[1]);
   assert.equal(ld['@graph'][0].name,'StreamHarbor TV');
-  assert.match(await plan.text(),/<h1>IPTV passes and pricing<\/h1>/);
+  assert.equal(ld['@graph'][0].contactPoint.url,'https://streamharbortv.com/contact');
+  assert.equal(ld['@graph'].find(item=>item['@type']==='Service').offers[0].priceCurrency,'EUR');
+  assert.match(home.headers.get('link'),/\/llms\.txt>; rel="alternate"/);
+  const planHtml=await plan.text();
+  assert.match(planHtml,/<h1>IPTV passes and pricing<\/h1>/);
+  assert.match(planHtml,/€\d+\.\d{2}/);
   assert.match(await robots.text(),/Sitemap: https:\/\/streamharbortv.com\/sitemap.xml/);
   const xml=await sitemap.text();
   assert.match(xml,/<loc>https:\/\/streamharbortv.com\/plans<\/loc>/);
