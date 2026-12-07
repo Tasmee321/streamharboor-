@@ -3,6 +3,7 @@ import { cartPass, setCart, updateCart, renderSitePage, sitePageTitles, whatsapp
 import { createAuthView } from './auth.js';
 import { mountWhatsApp } from './whatsapp.js';
 import { mountStoreMenu } from './store-menu.js';
+import { homeScenes, storefrontCopyFields } from './storefront-content.js';
 
 const $=(selector)=>document.querySelector(selector);
 const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
@@ -412,7 +413,9 @@ const helpTopics=[
   ]],
 ];
 function helpPage() {
+  const deviceNote=currentLanguage()==='en' && boot.storefront?.deviceNote;
   root.innerHTML=title(t('helpGuides'),'STREAMHARBOR TV','Start with your device, then use the exact setup instructions in your active order.')
+    +(deviceNote?note(deviceNote):'')
     +'<div class="admin-layout help-layout"><nav class="panel stack help-menu" aria-label="Setup topics">'
     +helpTopics.map(([id,name])=>'<a href="/help#'+id+'">'+safe(name)+'</a>').join('')+'<a href="#troubleshooting">Troubleshooting</a><a href="/?chat=1">'+label('chat')+'</a></nav>'
     +'<div class="stack"><section class="panel"><h2>Before you start</h2><p class="muted">Check that your pass or trial is active. Open My Account for your setup details and device limit. Confirm the player, connection format and app-store region before buying any separate app.</p></section>'
@@ -471,6 +474,25 @@ function supportSettings() {
     +'<label>Free trial duration (hours)<input type="number" name="trialHours" min="1" max="168" step="1" value="'+safe(settings.trialHours)+'" required></label>'
     +check('whatsappEnabled','Show WhatsApp links')+check('invoiceEnabled','Allow checkout invoice requests')+check('autoAnswers','Enable live-chat automatic answers')
     +result+'<button class="button" type="submit">Save support settings</button></form>';
+}
+function storefrontSettings() {
+  const content=admin.settings.storefront;
+  const field=(key)=>{
+    const [name,limit]=storefrontCopyFields[key];
+    const value=safe(content[key]);
+    return '<label>'+safe(name)+(limit>100
+      ?'<textarea name="'+key+'" maxlength="'+limit+'" rows="3">'+value+'</textarea>'
+      :'<input name="'+key+'" maxlength="'+limit+'" value="'+value+'">')+'</label>';
+  };
+  return '<form class="panel stack" id="storefront-settings"><div class="order-head"><div><h2>Site content</h2>'
+    +'<p class="muted">Change the opening banner and public copy. Blank fields use the default text; custom copy appears in English.</p></div>'
+    +'<a class="button button-small button-outline" href="/" target="_blank" rel="noopener">Open storefront</a></div>'
+    +'<section class="stack"><h3>Opening banner</h3><label>Featured scene<select class="control" name="openingScene">'
+    +homeScenes.map(scene=>'<option value="'+scene.id+'" '+(scene.id===content.openingScene?'selected':'')+'>'+safe(scene.label)+'</option>').join('')
+    +'</select></label>'+field('heroLine1')+field('heroLine2')+field('heroIntro')+'</section>'
+    +'<section class="stack"><h3>Experience section</h3>'+field('experienceTitle')+field('experienceIntro')+'</section>'
+    +'<section class="stack"><h3>Device guides</h3><p class="muted">This note appears on the public Devices and Setup guides pages. Do not include access URLs or credentials.</p>'
+    +field('deviceNote')+'</section>'+result+'<button class="button" type="submit">Save site content</button></form>';
 }
 function billingSearch() {
   return '<form class="stack" id="billing-search"><label for="billing-reference">Order, invoice, or customer reference</label>'
@@ -597,7 +619,7 @@ async function staff() {
   admin=await api('/api/admin'+filter);
   clearInterval(threadTimer);messagesKey=undefined;
   const owner=admin.user.role==='owner';
-  const tabs=['Overview','Orders','Trials','Invoices','Support',...(owner?['Reviews','Plans','Coupons','Accounts','Settings','Integrations','Email','Audit']:[])];
+  const tabs=['Overview','Orders','Trials','Invoices','Support',...(owner?['Reviews','Plans','Site Content','Coupons','Accounts','Settings','Integrations','Email','Audit']:[])];
   if(!tabs.includes(activeTab)) activeTab='Overview';
   const stats=[['Customers',admin.stats.customers],['Awaiting setup',admin.stats.waiting],['Active passes',admin.stats.active],['Recorded revenue',toMoney(admin.stats.collected)]];
   const content={
@@ -612,6 +634,7 @@ async function staff() {
       +'<button type="button" id="review-queue-refresh" class="button button-small button-outline">Refresh reviews</button></div>'
       +'<p id="review-queue-status" role="status" class="status-text"></p><div id="review-queue" class="admin-review-list"></div></section>',
     Settings:supportSettings,
+    'Site Content':storefrontSettings,
     Integrations:()=>'<section class="panel stack"><div class="order-head"><div><h2>Integration status</h2>'
       +'<p class="muted">Connection checks never send email, create payments or expose credentials.</p></div>'
       +'<button class="button button-outline button-small" id="refresh-integrations" type="button">Check connections</button></div>'
@@ -644,6 +667,12 @@ async function staff() {
     const saved=await api('/api/admin/settings',{whatsappNumber:values.get('whatsappNumber'),supportEmail:values.get('supportEmail'),
       whatsappEnabled:values.has('whatsappEnabled'),invoiceEnabled:values.has('invoiceEnabled'),autoAnswers:values.has('autoAnswers'),trialHours:Number(values.get('trialHours'))});
     admin.settings=saved.settings;feedback(form,'Support settings saved.',true);
+  });
+  onSubmit('#storefront-settings',async(values,form)=>{
+    const {storefront}=await api('/api/admin/storefront',Object.fromEntries(values));
+    admin.settings.storefront=storefront;
+    for(const [key,value] of Object.entries(storefront)) form.elements[key].value=value;
+    feedback(form,'Site content saved. Refresh the storefront to see it.',true);
   });
   for(const button of document.querySelectorAll('[data-invoice]')) button.onclick=()=>{
     const invoice=admin.invoices.find(row=>row.id===button.dataset.invoice), form=$('#invoice-review-form');

@@ -54,6 +54,10 @@ test('the discovery endpoints and public page HTML expose only public content', 
   const module=await fetch(new URL('./i18n.js',url+script));
   assert.equal(module.status,200);
   await module.text();
+  const sceneModule=await fetch(new URL('./storefront-content.js',url+script));
+  assert.equal(sceneModule.status,200);
+  assert.match(sceneModule.headers.get('cache-control'),/immutable/);
+  await sceneModule.text();
   const favicon=await fetch(url+'/favicon.png');
   assert.equal(favicon.headers.get('content-type'),'image/png');
   const png=Buffer.from(await favicon.arrayBuffer());
@@ -66,6 +70,12 @@ test('the discovery endpoints and public page HTML expose only public content', 
   const planHtml=await plan.text();
   assert.match(planHtml,/<h1>IPTV passes and pricing<\/h1>/);
   assert.match(planHtml,/€\d+\.\d{2}/);
+  const publicText=await Promise.all(['/faq','/devices','/help','/billing','/trial'].map(path=>fetch(url+path).then(response=>response.text())));
+  assert.match(publicText[0],/<h2>Do passes renew automatically\?<\/h2>/);
+  assert.match(publicText[1],/href="\/help#smart"/);
+  assert.match(publicText[2],/id="smart"><h2>Samsung, LG and other smart TVs/);
+  assert.match(publicText[3],/No online payment is taken here/);
+  assert.match(publicText[4],/free trial lasts 72 hours from approval/);
   assert.match(await robots.text(),/Sitemap: https:\/\/streamharbortv.com\/sitemap.xml/);
   const xml=await sitemap.text();
   assert.match(xml,/<loc>https:\/\/streamharbortv.com\/plans<\/loc>/);
@@ -75,6 +85,47 @@ test('the discovery endpoints and public page HTML expose only public content', 
   assert.equal(image.status,200);
   assert.match(image.headers.get('cache-control'),/immutable/);
   await image.arrayBuffer();
+});
+
+test('only the owner can change storefront content and saved copy is safe in public HTML',async context=>{
+  const origin='http://127.0.0.1:3000', ownerEmail='editor@example.test', password=randomUUID();
+  const app=await createApp({env:{APP_URL:origin,OWNER_EMAIL:ownerEmail,OWNER_PASSWORD:password},path:':memory:',workers:false});
+  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
+  context.after(()=>new Promise(resolve=>app.close(resolve)));
+  const base='http://127.0.0.1:'+app.address().port;
+  const post=(path,body,cookie='')=>fetch(base+path,{
+    method:'POST',headers:{origin,'content-type':'application/json',cookie},body:JSON.stringify(body),
+  });
+  const route='/api/admin/storefront';
+  assert.match(await fetch(base).then(response=>response.text()),/arena-mobile-v2\.webp/);
+  assert.equal((await post(route,{openingScene:'city'})).status,403);
+  const auth=await post('/api/login',{email:ownerEmail,password});
+  assert.equal(auth.status,200);
+  const cookie=auth.headers.getSetCookie()[0].split(';')[0];
+  assert.equal((await post(route,{openingScene:'https://test.example/asset'},cookie)).status,400);
+  assert.equal((await post(route,{heroLine1:'x'.repeat(35)},cookie)).status,400);
+  assert.equal((await post(route,{privateCredential:'unused'},cookie)).status,400);
+  const content={openingScene:'city',heroLine1:'A <b>new</b> view & more',heroLine2:'On your devices.',
+    heroIntro:'Public intro only.',experienceTitle:'Find a new favorite.',experienceIntro:'Browse locally available categories.',
+    deviceNote:'Confirm your device & region before ordering.'};
+  const saved=await post(route,content,cookie);
+  assert.equal(saved.status,200);
+  assert.deepEqual((await saved.json()).storefront,content);
+  const home=await fetch(base).then(response=>response.text());
+  assert.match(home,/data-scene="2"/);
+  assert.match(home,/href="\/media\/city-hero-v1\.webp" as="image"/);
+  assert.match(home,/id="feature-art-mobile"[^>]+city-member-v1\.webp/);
+  assert.match(home,/data-scene-button="2" aria-pressed="true"/);
+  assert.match(home,/A &lt;b&gt;new&lt;\/b&gt; view &amp; more/);
+  assert.doesNotMatch(home,/<b>new<\/b>/);
+  assert.match(home,/Find a new favorite\./);
+  for(const path of ['/devices','/help']) {
+    const html=await fetch(base+path).then(response=>response.text());
+    assert.match(html,/Confirm your device &amp; region before ordering/);
+  }
+  assert.deepEqual((await fetch(base+'/api/bootstrap').then(response=>response.json())).storefront,content);
+  assert.equal((await post(route,{},cookie)).status,200);
+  assert.match(await fetch(base).then(response=>response.text()),/id="headline"[^>]*><span[^>]+>Big nights\./);
 });
 
 test('production requires an explicit HTTPS origin and persistent storage',async()=>{
@@ -118,11 +169,14 @@ test('a production restart keeps the owner and plan edits after deleting the boo
     const [session]=login.headers.getSetCookie();
     assert.match(session,/; Secure/);
     assert.equal((await post('/api/admin/plan',{id:'monthly',name:'Monthly',months:1,amount:1799,connections:1,enabled:true},session.split(';')[0])).status,200);
+    assert.equal((await post('/api/admin/storefront',{openingScene:'cinema',heroLine1:'Movie night.'},session.split(';')[0])).status,200);
     await stop();
 
     await start(env);
     const boot=await fetch(local+'/api/bootstrap').then(response=>response.json());
     assert.equal(boot.plans.find(plan=>plan.id==='monthly').amount,1799);
+    assert.equal(boot.storefront.openingScene,'cinema');
+    assert.equal(boot.storefront.heroLine1,'Movie night.');
     assert.equal((await post('/api/login',{email:env.OWNER_EMAIL,password})).status,200);
   } finally {
     await stop();

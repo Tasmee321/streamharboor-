@@ -1,5 +1,5 @@
-@font-face{font-family:Manrope;src:url('/media/body.woff2') format('woff2');font-weight:400 800;font-display:swap}
-@font-face{font-family:Space;src:url('/media/display.woff2') format('woff2');font-weight:400 700;font-display:swap}
+@font-face{font-family:Manrope;src:url('/media/body.woff2') format('woff2');font-weight:400 800;font-display:optional}
+@font-face{font-family:Space;src:url('/media/display.woff2') format('woff2');font-weight:400 700;font-display:optional}
 :root{color-scheme:dark;--bg:#080c14;--surface:#101722;--line:#222d3a;--text:#f4f7fc;--muted:#a1aec0;--mint:#6cf8d7;--ink:#071817;--heading:Space,Arial,sans-serif;--body:Manrope,Arial,sans-serif;--wrap:1264px}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:92px}

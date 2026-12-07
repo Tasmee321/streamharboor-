@@ -2,36 +2,32 @@ import { api, t, translate, setLanguage, currentLanguage, languagePreference, to
 import { cartPass, setCart, updateCart, whatsappHref } from './site-pages.js';
 import { mountWhatsApp } from './whatsapp.js';
 import { mountStoreMenu } from './store-menu.js';
+import { homeScenes as scenes } from './storefront-content.js';
 
 const $ = (selector) => document.querySelector(selector);
 const icon = (name) => '<svg aria-hidden="true" class="icon"><use href="#i-'+name+'"/></svg>';
 let plans, user, whatsapp='', channelCount=0, planError=false, priceMode='total', localQuote=null, regions=[], requestedCountry='', rateVersion=0;
-const scenes=[
-  ['arena','featureSport','sportLine1','sportLine2','sportHero'],
-  ['cinema','featureFilm','filmLine1','filmLine2','filmHero'],
-  ['city','featureWorld','worldLine1','worldLine2','worldHero'],
-  ['tv','featureTV','tvLine1','tvLine2','tvHero'],
-  ['desert','featureDocs','docsLine1','docsLine2','docsHero'],
-  ['culture','featureCulture','cultureLine1','cultureLine2','cultureHero'],
-];
 const billboard=$('.billboard');
-let sceneIndex=0;
+const openingScene=Number(billboard.dataset.scene) || 0;
+const sceneCopy=['#feature-kicker','#feature-line1','#feature-line2','#feature-copy'].map($);
+const openingCopy=sceneCopy.map(node=>node.dataset.storeEnglish);
+let sceneIndex=openingScene;
 let sceneMotion;
 function setScene(index) {
   const previous=sceneIndex;
   sceneIndex=(index+scenes.length)%scenes.length;
-  const [asset,...keys]=scenes[sceneIndex];
-  const selectors=['#feature-kicker','#feature-line1','#feature-line2','#feature-copy'];
-  selectors.forEach((selector,i)=>{
-    $(selector).dataset.t=keys[i];
-    $(selector).textContent=t(keys[i]);
+  const {keys,desktop,mobile}=scenes[sceneIndex];
+  sceneCopy.forEach((node,i)=>{
+    const override=sceneIndex===openingScene && openingCopy[i];
+    if(override) node.dataset.storeEnglish=override;
+    else delete node.dataset.storeEnglish;
+    node.dataset.t=keys[i];
+    node.textContent=currentLanguage()==='en' && override ? override : t(keys[i]);
   });
   const image=$('#feature-art');
-  const arena=asset==='arena';
-  const src=arena?'/media/arena-hero-v1.webp':'/media/'+asset+'.webp';
-  if (image.getAttribute('src')!==src) {
-    $('#feature-art-mobile').srcset=arena?'/media/arena-mobile-v1.webp':src;
-    image.src=src;
+  if (image.getAttribute('src')!==desktop) {
+    $('#feature-art-mobile').srcset=mobile;
+    image.src=desktop;
   }
   if(previous!==sceneIndex && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     sceneMotion?.cancel();

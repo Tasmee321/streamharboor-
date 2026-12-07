@@ -106,7 +106,9 @@ export function renderSitePage(root,path,boot,country) {
       +'<div class="details-grid">'+entries.map(([heading,copy,href,action],i)=>tile(t(heading),t(copy),href,action,'0'+(i+1))).join('')+'</div>'
       +'<div class="trial-strip"><div><h3>'+clean('contactPage')+'</h3><p>'+clean('authNeedHelp')+'</p></div>'+anchor('/?chat=1','invoiceChat',true)+'</div>';
   } else if(path==='/devices') {
-    root.innerHTML=intro('devicesPage',t('setupCopy'))+'<div class="details-grid">'+setupLinks.map(([name,href,key,index])=>tile(name,t(key),href,'helpGuides',index)).join('')
+    const deviceNote=currentLanguage()==='en' && boot.storefront?.deviceNote;
+    root.innerHTML=intro('devicesPage',t('setupCopy'))+(deviceNote?notes(deviceNote):'')
+      +'<div class="details-grid">'+setupLinks.map(([name,href,key,index])=>tile(name,t(key),href,'helpGuides',index)).join('')
       +tile(t('getSetupHelp'),t('regionVerify'),'/contact','contactPage','06')+'</div>';
   } else if(path==='/how-it-works') {
     root.innerHTML=intro('howPage',t('setupCopy'))+'<div class="details-grid">'
@@ -114,7 +116,7 @@ export function renderSitePage(root,path,boot,country) {
       +tile(t('step3Title'),t('step3'),'/devices','helpGuides','03')+'</div><div class="trial-strip"><div><h3>'+clean('tryFirst')
       +'</h3><p>'+clean('trialTeaser')+'</p></div>'+anchor('/trial','requestTrial')+'</div>';
   } else if(path==='/about') {
-    root.innerHTML=intro('aboutPage',t('heroCopy'))+'<div class="about-grid"><img src="/media/city.webp" width="1650" height="1100" alt="">'
+    root.innerHTML=intro('aboutPage',t('heroCopy'))+'<div class="about-grid"><img src="/media/city-hero-v1.webp" width="1440" height="1801" alt="" decoding="async">'
       +'<section class="panel stack"><h2>'+clean('howPage')+'</h2><p class="muted">'+clean('pricingCopy')+'</p><p class="muted">'+clean('availability')
       +'</p><div class="portal-links">'+anchor('/how-it-works','howPage')+anchor('/regions','regionLineup',true)+'</div></section></div>';
   } else if(path==='/contact') {

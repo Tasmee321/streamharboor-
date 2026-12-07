@@ -450,7 +450,7 @@ function enhanceLanguageMenu() {
   syncLanguageMenu=()=>{
     const native=rows.find(row=>row.option.value===language)?.option.textContent || language;
     chosen.textContent=native;code.textContent=language.toUpperCase();heading.textContent=t('language');
-    summary.setAttribute('aria-label',t('language')+': '+native);
+    summary.setAttribute('aria-label',code.textContent+' · '+t('language')+': '+native);
     const pref=languagePreference();
     for(const {option,button,text} of rows){
       text.textContent=option.textContent;button.setAttribute('aria-pressed',String(pref===option.value));
@@ -460,7 +460,10 @@ function enhanceLanguageMenu() {
 }
 export const translate = () => {
   document.documentElement.lang=language;
-  for (const element of document.querySelectorAll('[data-t]')) element.textContent=t(element.dataset.t);
+  for (const element of document.querySelectorAll('[data-t]')) {
+    const copy=language==='en' && element.dataset.storeEnglish ? element.dataset.storeEnglish : t(element.dataset.t);
+    if(element.textContent!==copy) element.textContent=copy;
+  }
   for (const element of document.querySelectorAll('[data-label]')) element.setAttribute('aria-label',t(element.dataset.label));
   syncLanguageMenu();
 };

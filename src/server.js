@@ -11,6 +11,7 @@ import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './
 import { discoveryResponse, renderPublicHtml } from './discovery.js';
 import { createEmailAuth } from './email-auth.js';
 import { createReviews } from './reviews.js';
+import { normalizeStorefront } from '../public/storefront-content.js';
 
 const publicRoot = new URL('../public/', import.meta.url);
 const databasePath = fileURLToPath(new URL('../data/yasir.sqlite', import.meta.url));
@@ -40,6 +41,7 @@ const staticFiles = new Map([
   ...[...publicPages.keys()].map(route=>[route,'portal.html']),
   ['/styles.css','styles.css'], ['/cinema.css','cinema.css'], ['/app.js','app.js'], ['/portal.js','portal.js'], ['/i18n.js','i18n.js'],
   ['/site-pages.js','site-pages.js'], ['/auth.js','auth.js'], ['/whatsapp.js','whatsapp.js'], ['/store-menu.js','store-menu.js'],
+  ['/storefront-content.js','storefront-content.js'],
   ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'], ['/favicon.png','favicon.png'],
   ['/media/hero.webp','media/hero.webp'], ['/media/sports.webp','media/sports.webp'],
   ['/media/films.webp','media/films.webp'], ['/media/world.webp','media/world.webp'], ['/mark.svg','mark.svg'],
@@ -58,8 +60,12 @@ function versionAssets(html) {
   return html.replace(/\b(href|src)="(\/[^/"?#]+\.(?:css|js|svg))"/g,
     (whole,attribute,route)=>uiAssets.has(route)?attribute+'="'+uiPrefix+route+'"':whole);
 }
-for (const name of ['arena-hero','arena-mobile','city-member',...['sports','cinema','city','tv','desert','culture'].map(asset=>asset+'-card')]) {
+for (const name of ['arena-hero','arena-mobile','city-member','city-hero','desert-mobile',...['sports','cinema','city','tv','desert','culture'].map(asset=>asset+'-card')]) {
   const file='media/'+name+'-v1.webp';
+  staticFiles.set('/'+file,file);
+}
+for(const name of ['arena-hero','arena-mobile']) {
+  const file='media/'+name+'-v2.webp';
   staticFiles.set('/'+file,file);
 }
 const mime = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
@@ -131,6 +137,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const emailAuth=createEmailAuth({db,smtp,budget,from:env.MAIL_FROM,base,requireOk,welcome});
   async function storeSettings() {
     const stored=Object.fromEntries((await db.prepare('SELECT key,value FROM store_settings').all()).map(row=>[row.key,row.value]));
+    let storefront;
+    try { storefront=normalizeStorefront(JSON.parse(stored.storefront || '{}')); } catch { /* Keep public defaults if saved text is invalid. */ }
     return {
       whatsappNumber:stored.whatsappNumber ?? defaultNumber,
       whatsappEnabled:stored.whatsappEnabled!=='false',
@@ -138,6 +146,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
       autoAnswers:stored.autoAnswers!=='false',
       supportEmail:stored.supportEmail || '',
       trialHours:Number(stored.trialHours) || 72,
+      storefront:storefront || normalizeStorefront({}),
     };
   }
   let catalog;
@@ -289,7 +298,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const file = staticFiles.get(route);
         try {
           const [fileBytes,catalogData]=await Promise.all([
-            readFile(new URL(file,publicRoot)),route === '/' || route === '/plans' ? publicCatalog() : undefined,
+            readFile(new URL(file,publicRoot)),route === '/' || route === '/plans' ? publicCatalog()
+              : ['/devices','/help','/trial'].includes(route) ? storeSettings().then(settings=>({settings})).catch(()=>undefined) : undefined,
           ]);
           const html=route === '/' || publicPages.has(route)
             ? renderPublicHtml(fileBytes.toString('utf8'),route,base,publicPages,catalogData)
@@ -297,7 +307,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
           const bytes=html===null?fileBytes:Buffer.from(local?html:versionAssets(html));
           if (route === '/') res.setHeader('Link','<'+new URL('/llms.txt',base).href+'>; rel="alternate"; type="text/plain"');
           const type = file.split('.').at(-1);
-          const cache = route.startsWith(uiPrefix+'/') || file.endsWith('-v1.webp') ? 'public,max-age=31536000,immutable'
+          const cache = route.startsWith(uiPrefix+'/') || /-v[12]\.webp$/.test(file) ? 'public,max-age=31536000,immutable'
             : ['webp','woff2','png'].includes(type) ? 'public,max-age=86400' : 'no-cache';
           res.writeHead(200, { 'Content-Type': mime[type], 'Content-Length': bytes.length,
             'Cache-Control': cache });
@@ -326,11 +336,11 @@ export async function createApp({ env = process.env, path, workers = true, strip
       if (post) requireOk(req.headers.origin === base.origin,403,'Invalid request origin.');
       const user = route.startsWith('/api/') ? (await actor(req)) : null;
       if (get && route === '/api/bootstrap') {
-        const settings=(await storeSettings());
+        const [settings,plans]=await Promise.all([storeSettings(),db.prepare('SELECT * FROM plans WHERE enabled=1 ORDER BY months').all()]);
         const whatsapp=settings.whatsappEnabled?settings.whatsappNumber:'';
         return json(res,{ user, google:Boolean(google), emailCode:Boolean(smtp), payments:false,
           whatsapp,invoiceAssistance:settings.invoiceEnabled,supportEmail:settings.supportEmail,trialHours:settings.trialHours,
-          regions, channelCount, plans:(await db.prepare('SELECT * FROM plans WHERE enabled=1 ORDER BY months').all()) });
+          storefront:settings.storefront,regions, channelCount, plans });
       }
       if (get && route === '/api/health') return json(res,{ up:true });
       if (get && route === '/api/region/price') {
@@ -802,6 +812,18 @@ export async function createApp({ env = process.env, path, workers = true, strip
         });
         catalog=undefined;
         return json(res,{ ok:true });
+      }
+      if(post && route==='/api/admin/storefront') {
+        requireOwner(user);
+        const storefront=normalizeStorefront(await requestBody(req));
+        requireOk(storefront,400,'Choose an available scene and enter valid plain text within the field limits.');
+        await transaction(db,async()=>{
+          await db.prepare("INSERT INTO store_settings(key,value) VALUES ('storefront',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .run(JSON.stringify(storefront));
+          await audit(user,'settings.updated','storefront');
+        });
+        catalog=undefined;
+        return json(res,{storefront});
       }
       if(post && route==='/api/admin/settings') {
         requireOwner(user);
