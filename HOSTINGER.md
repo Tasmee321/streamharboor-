@@ -21,6 +21,16 @@ Connect the claimed domain `streamharbortv.com` to the Node.js web app in hPanel
 
 Use the same Turso database if you want to retain its orders, accounts and settings. If the owner already exists in that database, use its existing password; the bootstrap setting does not reset it. Remove `OWNER_PASSWORD` from hosting settings after confirming the initial login. Keep all credentials in the hosting panel rather than committing them to GitHub.
 
+### Enable private streaming login delivery
+
+Add `ACCESS_DETAILS_KEY` in **hPanel → Node.js app → Environment variables**. If it already exists, keep the existing key. Otherwise, generate a fresh 32-byte base64 key locally and paste it into hPanel:
+
+```powershell
+node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))" | Set-Clipboard
+```
+
+Keep a recoverable copy in a password manager. Do not commit it, send it in chat or change it after encrypted access has been issued without a migration. Save the environment and restart the app, then verify **Admin → Integrations → Secure login delivery**. If the key is missing or malformed, all other site features work; the encrypted details field stays disabled.
+
 ## Optional integrations
 
 - **Google:** Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Register `https://streamharbortv.com/api/oauth/google/callback` under **Authorized redirect URIs** in Google Auth Platform.

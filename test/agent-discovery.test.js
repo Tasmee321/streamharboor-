@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { get as httpGet } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createApp } from '../src/server.js';
@@ -8,7 +9,7 @@ import { openStore } from '../src/store.js';
 
 const site='https://streamharbortv.com';
 const legacyCard='/.well-known/mcp/server-card.json';
-const fixtures=['/','/billing','/streaming-checklist','/plans','/devices','/faq','/how-it-works','/about','/contact','/regions',
+const fixtures=['/','/billing','/streaming-checklist','/plans','/devices','/faq','/how-it-works','/about','/contact','/regions','/uk',
   '/trial','/help','/terms','/privacy','/refunds'];
 const userEmail='owner@example.test';
 
@@ -191,6 +192,38 @@ test('public routes ship meaningful HTML before JavaScript runs; absent routes s
     assert.doesNotMatch(html,/Loading your workspace|name="robots" content="noindex"/);
   }
   assert.equal((await get('/this-page-does-not-exist')).status,404);
+});
+
+test('UK content, crawlable breadcrumbs and canonical redirects use verified public facts',async t=>{
+  const {base,get,post,signIn}=await runningApp(t);
+  const homepage=await (await get('/')).text();
+  assert.match(homepage,/<a href="\/uk"[^>]*>UK IPTV guide<\/a>/);
+  const page=await (await get('/uk')).text();
+  assert.match(page,/<title>IPTV in the UK: plans, trial and setup · StreamHarbor TV<\/title>/);
+  assert.match(page,/<meta property="og:image" content="https:\/\/streamharbortv.com\/media\/arena-hero-v2.webp">/);
+  assert.match(page,/<nav class="wrap site-breadcrumbs"[^>]+><ol><li><a href="\/">Home<\/a><\/li><li><a href="\/regions">Countries and lineup/);
+  assert.match(page,/United Kingdom is in the current list of countries/);
+  assert.match(page,/href="\/help#fire"/);
+  const graph=JSON.parse(page.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1])['@graph'];
+  assert.deepEqual(graph.find(item=>item['@type']==='BreadcrumbList').itemListElement.map(({item})=>item),
+    [site+'/',site+'/regions',site+'/uk']);
+  const trail=await get('/uk/?source=test',{},{redirect:'manual'});
+  assert.equal(trail.status,308);
+  assert.equal(trail.headers.get('location'),site+'/uk?source=test');
+  const alias=await new Promise((resolve,reject)=>httpGet(base+'/uk',{headers:{Host:'www.streamharbortv.com'}},res=>{
+    const result={status:res.statusCode,location:res.headers.location};
+    res.resume().on('end',()=>resolve(result)).on('error',reject);
+  }).on('error',reject));
+  assert.deepEqual(alias,{status:308,location:site+'/uk'});
+  assert.equal((await get('/tv/admin')).headers.get('x-robots-tag'),'noindex');
+  const cookie=await signIn();
+  const update=await post('/api/admin/settings',{whatsappNumber:'447352922395',whatsappEnabled:true,invoiceEnabled:false,
+    autoAnswers:true,trialEnabled:false,regionCodes:'IE'},cookie);
+  assert.equal(update.status,200);
+  const md=await (await get('/uk',{accept:'text/markdown'})).text();
+  assert.match(md,/UK availability is not confirmed/);
+  assert.match(md,/New free trial requests are currently paused/);
+  assert.match(md,/New invoice requests are currently paused/);
 });
 
 test('public server cards advertise an actual MCP endpoint and it only reads allowlisted public resources',async t=>{

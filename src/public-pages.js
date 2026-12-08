@@ -12,6 +12,7 @@ export const publicPages = new Map([
   ['/about',['About StreamHarbor TV','Learn about the StreamHarbor TV storefront, account and support.','2026-12-08']],
   ['/contact',['Contact support','Find the right way to get help with device compatibility, activation and billing.','2026-12-08',['supportEmail','whatsappEnabled','whatsappNumber']]],
   ['/regions',['Countries and lineup','Explore programming categories and choose a country to check availability.','2026-12-08',['regionCodes','trialEnabled']]],
+  ['/uk',['IPTV in the UK: plans, trial and setup','Check UK availability, one-time IPTV pass pricing, the free trial and compatible players for smart TVs and streaming devices.','2026-12-08',['regionCodes','trialEnabled','trialHours','invoiceEnabled','plans']]],
   ['/trial',['Free trial','Try StreamHarbor TV on a compatible device before requesting a paid pass. No card is required.','2026-12-08',['trialEnabled','trialHours','regionCodes','plans']]],
   ['/help',['Device setup guides','Find step-by-step setup and troubleshooting for your device.','2026-12-08',['storefront']]],
   ['/terms',['Terms of service','Read the terms for StreamHarbor TV passes, trial access and billing.','2026-12-07']],

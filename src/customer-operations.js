@@ -6,7 +6,7 @@ const algorithm='aes-256-gcm';
 const cipherOptions={authTagLength:16};
 export const trialDevices=['Smart TV','Fire TV','Android','iOS','Windows','macOS','Other'];
 export const isCustomerId=(id)=>typeof id==='string' && /^[a-z0-9_-]{1,80}$/i.test(id);
-export const looksPrivate=(text)=>/(?:^|\n)\s*(?:password|passwd|pwd|otp|verification[ -]code|api[ -]key|access[ -]token)\s*[:=]/i.test(text);
+export const looksPrivate=(text)=>/(?:^|[\s?&;,])(?:password|passwd|pwd|otp|verification[ _-]code|api[ _-]key|access[ _-]token)\s*[:=]/i.test(text);
 export const hasWebAddress=(text)=>/\b(?:https?:\/\/|ftp:\/\/|www\.)/i.test(text);
 export const archivedEmail=(email)=>typeof email==='string' && email.endsWith('@example.invalid');
 
@@ -39,7 +39,14 @@ function createVault(value) {
 }
 
 export function createCustomerOperations({db,base,requireOk,storeSettings,key}) {
-  const vault=createVault(key);
+  let vault,deliveryState='unconfigured';
+  try {
+    vault=createVault(key);
+    if(vault) deliveryState='configured';
+  } catch {
+    deliveryState='unavailable';
+    console.error('Private login delivery: ACCESS_DETAILS_KEY must be a base64-encoded 32-byte key.');
+  }
   function deliveryInput(value) {
     requireOk(value===undefined || typeof value==='string' && value.length<=detailsLimit,400,'Use up to 1,500 characters for private login details.');
     const details=value?.trim() || '';
@@ -123,5 +130,5 @@ export function createCustomerOperations({db,base,requireOk,storeSettings,key}) 
     await db.prepare("UPDATE users SET name='Deleted customer',email=?,password=NULL,google_id=NULL WHERE id=?").run('deleted-'+id+'@example.invalid',id);
     return {ok:true};
   }
-  return {secureDelivery:Boolean(vault),deliveryInput,customer,saveDetails,reveal,saveNotes,issueInvoice,remove};
+  return {secureDelivery:Boolean(vault),deliveryState,deliveryInput,customer,saveDetails,reveal,saveNotes,issueInvoice,remove};
 }

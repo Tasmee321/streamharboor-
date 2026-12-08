@@ -10,6 +10,7 @@ import { customerDialogs, mountCustomerDialogs, privateLoginInput } from './admi
 const $=(selector)=>document.querySelector(selector);
 const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
 const policyKey=root.querySelector('[data-policy-page]')?.dataset.policyPage;
+const staticGuide=Boolean(root.querySelector('[data-static-guide]'));
 const publicFallback=root.querySelector('[data-public-summary]')?root.cloneNode(true):null;
 const publicTitle=publicFallback || policyKey?document.title:'';
 let boot, admin, activeTab='Overview', activeThread, threadTimer, messagesKey, billingLookup='';
@@ -1163,9 +1164,9 @@ async function render() {
   updateCart();
   const pageKey=policyKey || ({'/checkout':'prepareInvoice','/tv/admin':'admin','/trial':'freeTrial','/regions':'regionLineup','/help':'helpGuides',
     '/order-confirmation':receiptView?'receiptTitle':'orderConfirmation'})[locationPath] || sitePageTitles[locationPath] || 'myAccount';
-  document.title=publicTitle && currentLanguage()==='en'?publicTitle:(pageKey==='admin'?'Admin workspace':t(pageKey))+' · StreamHarbor TV';
+  document.title=publicTitle && (staticGuide || currentLanguage()==='en')?publicTitle:(pageKey==='admin'?'Admin workspace':t(pageKey))+' · StreamHarbor TV';
   $('#logout').hidden=!boot?.user;
-  if(policyKey) return;
+  if(policyKey || staticGuide) return;
   if(locationPath==='/checkout') checkout();
   else if(locationPath==='/tv/admin') await staff();
   else if(locationPath==='/trial') await trialPage();

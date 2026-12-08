@@ -124,12 +124,13 @@ const guides={
   ],
   '/regions':[
     ['Check availability','Even in a listed country, programming and device support can vary. Ask about the exact content and device before buying.','/contact','Ask support'],
+    ['United Kingdom','Check the UK plan, trial and setup options before choosing a pass.','/uk','UK IPTV guide'],
     ['Programming categories','Live sport, films and series, international TV, documentaries and culture are example categories, not guaranteed channels.','/plans','Compare passes'],
   ],
 };
 
 function guideEntries(route,settings) {
-  const entries=route==='/trial' && settings.trialEnabled===false?[
+  const entries=route==='/uk'?ukGuide(settings):route==='/trial' && settings.trialEnabled===false?[
     ['Check an existing trial',trialPaused,'/account','Open My Account'],
     ['Need help?','Contact support if you have a question about an existing trial.','/contact','Contact support'],
   ]:route==='/trial'?[
@@ -144,6 +145,24 @@ function guideEntries(route,settings) {
   const deviceNote=['/devices','/help'].includes(route) && settings.storefront?.deviceNote;
   return {deviceNote,entries:(entries || []).map(([heading,copy,path,label,id])=>
     [heading,copy,path,label,id,deviceGuideNote(settings.storefront,route==='/devices'?path.split('#')[1]:id)])};
+}
+
+function ukGuide(settings) {
+  const listed=settings.regions?.includes('GB');
+  return [
+    ['Check your UK availability',listed?'United Kingdom is in the current list of countries. Ask about the exact programme, device model and app-store region before you buy.':
+      'UK availability is not confirmed on the current country list. Check with support before ordering.','/regions','View listed countries'],
+    ['Compare pass prices and invoices',settings.invoiceEnabled===false?invoicesPaused:
+      'Prices are quoted in EUR. Compare the full pass price, length and simultaneous stream limit. A UK currency estimate is not the amount payable. Request an invoice and confirm payment with support; the website does not take online card payment or renew passes automatically.',
+      '/plans','Compare IPTV passes and prices'],
+    ['Test a player before buying',trialCopy(settings),'/trial','Check free trial availability'],
+    ['Set up Android or Fire TV','Check the exact device and app-store region. Install the compatible player named in your setup instructions. After activation, test playback on one device before using additional connections.',
+      '/help#fire','Open the Fire TV setup guide'],
+    ['Set up a smart TV or Apple device','Samsung Tizen and LG webOS use different app stores, and a player can support iPhone without supporting Apple TV. Check the model and operating system with support first.',
+      '/devices','Check smart TV and Apple compatibility'],
+    ['Get help after activation','Use the pass reference in your account and tell support your device model and the playback error. Do not send passwords or verification codes in chat.',
+      '/contact','Contact StreamHarbor TV support'],
+  ];
 }
 
 function guideSections(route,settings) {
@@ -200,6 +219,35 @@ function publicBusinessHtml(settings,identity) {
     +'</section>';
 }
 
+const schemaMarkup=value=>JSON.stringify(value).replaceAll('<','\\u003c');
+
+function socialMetadata(title,description,base) {
+  return '  <meta property="og:title" content="'+title+'">\n'
+    +'  <meta property="og:description" content="'+description+'">\n'
+    +'  <meta property="og:type" content="website">\n'
+    +'  <meta property="og:site_name" content="'+brand+'">\n'
+    +'  <meta property="og:image" content="'+escapeMarkup(absolute('/media/arena-hero-v2.webp',base))+'">\n'
+    +'  <meta property="og:image:alt" content="Sports arena background on the StreamHarbor TV website">\n'
+    +'  <meta name="twitter:card" content="summary_large_image">\n';
+}
+
+function publicCrumbs(route,title,base) {
+  const trail=[['/','Home'],...(route==='/uk'?[['/regions','Countries and lineup']]:[]),[route,title]];
+  const url=absolute(route,base);
+  const breadcrumb=url+'#breadcrumb';
+  const graph=[
+    {'@type':'WebPage','@id':url+'#page',url,name:title,isPartOf:{'@id':absolute('/',base)+'#website'},breadcrumb:{'@id':breadcrumb}},
+    {'@type':'BreadcrumbList','@id':breadcrumb,itemListElement:trail.map(([path,name],i)=>
+      ({'@type':'ListItem',position:i+1,name,item:absolute(path,base)}))},
+  ];
+  return {
+    html:'<nav class="wrap site-breadcrumbs" aria-label="Breadcrumb" lang="en"><ol>'+trail.map(([path,name])=>path===route
+      ?'<li aria-current="page">'+escapeMarkup(name)+'</li>'
+      :'<li><a href="'+path+'">'+escapeMarkup(name)+'</a></li>').join('')+'</ol></nav>\n  ',
+    schema:schemaMarkup({'@context':'https://schema.org','@graph':graph}),
+  };
+}
+
 export function renderPublicHtml(html,route,base,identity,{plans=[],settings={},reviews=[]}={}) {
   const canonical=escapeMarkup(absolute(route,base));
   const links='\n  <link rel="canonical" href="'+canonical+'">\n  <meta property="og:url" content="'+canonical+'">\n';
@@ -221,9 +269,15 @@ export function renderPublicHtml(html,route,base,identity,{plans=[],settings={},
     if (plans.length) graph.push({ '@type':'Service',name:'StreamHarbor TV IPTV passes',provider:{'@id':organization},
       description:summary,url:absolute('/plans',base),offers:plans.map(plan=>({ '@type':'Offer',name:plan.name,
         price:euros(plan),priceCurrency:'EUR',url:absolute('/plans',base) })) });
-    const schema=JSON.stringify({ '@context':'https://schema.org','@graph':graph }).replaceAll('<','\\u003c');
+    const schema=schemaMarkup({ '@context':'https://schema.org','@graph':graph });
     const trialHours=Number.isInteger(settings.trialHours)?settings.trialHours:72;
-    let enhanced=homeFeature(html,settings).replace('</head>',()=>links+'  <script type="application/ld+json">'+schema+'</script>\n</head>')
+    const homeTitle='StreamHarbor TV — IPTV Passes, Free Trial & Device Setup';
+    const homeDescription='Compare one-time IPTV passes for compatible smart TVs, Fire TV, phones and computers. Check country coverage, free trial availability and setup guides.';
+    let enhanced=homeFeature(html,settings)
+      .replace(/^\s*<meta property="og:(?:title|description|type)"[^>]+>\r?$/gm,'')
+      .replace(/<meta name="description"[^>]+>/,()=>'<meta name="description" content="'+escapeMarkup(homeDescription)+'">')
+      .replace('</head>',()=>links+socialMetadata(escapeMarkup(homeTitle),escapeMarkup(homeDescription),base)
+        +'  <script type="application/ld+json">'+schema+'</script>\n</head>')
       .replace('data-trial-hours="72"','data-trial-hours="'+trialHours+'"')
       .replace('data-t="planTrial">72-hour','data-t="planTrial">'+trialHours+'-hour')
       .replace('data-t="trialTeaser">Request a 72-hour','data-t="trialTeaser">Request a '+trialHours+'-hour')
@@ -235,13 +289,16 @@ export function renderPublicHtml(html,route,base,identity,{plans=[],settings={},
   const [rawTitle,defaultDescription]=publicPages.get(route);
   const title=escapeMarkup(rawTitle);
   const description=escapeMarkup(route==='/trial' && settings.trialEnabled===false?trialPaused:defaultDescription);
+  const crumbs=publicCrumbs(route,rawTitle,base);
   return html
     .replace('<title>StreamHarbor TV — Account</title>',()=>'<title>'+title+' · '+brand+'</title>')
     .replace('<meta name="robots" content="noindex">',()=>'<meta name="description" content="'+description+'">')
-    .replace('</head>',()=>links+'</head>')
+    .replace('</head>',()=>links+socialMetadata(title+' · '+brand,description,base)
+      +'  <script type="application/ld+json">'+crumbs.schema+'</script>\n</head>')
+    .replace('<main id="portal"',()=>crumbs.html+'<main id="portal"')
     .replace('<p class="notice" role="status">Loading your workspace…</p>',()=>Object.hasOwn(policies,route)
       ? policyPage(route,title,description)
-      : '<section class="portal-top" data-public-summary><p class="eyebrow">STREAMHARBOR TV</p><h1>'+title+'</h1><p>'+description+'</p></section>'
+      : '<section class="portal-top" data-public-summary'+(route==='/uk'?' data-static-guide lang="en"':'')+'><p class="eyebrow">STREAMHARBOR TV</p><h1>'+title+'</h1><p>'+description+'</p></section>'
         +(route==='/plans'?pricingContent(plans,settings):'')
         +(route==='/regions' && regionList(settings)?'<p class="notice">Listed countries: '+escapeMarkup(regionList(settings))+'</p>':'')
         +guideSections(route,settings)+(route==='/contact'?publicBusinessHtml(settings,identity):''));

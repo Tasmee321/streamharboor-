@@ -42,7 +42,7 @@ function parseRegionCodes(value) {
   const codes=[...new Set(value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean))];
   return codes.length && codes.length<=regionLimit && codes.every(code=>countryCodes.has(code))?codes:null;
 }
-const publicCatalogPages=new Set(['/','/plans','/devices','/help','/trial','/faq','/billing','/contact','/how-it-works','/streaming-checklist','/regions']);
+const publicCatalogPages=new Set(['/','/plans','/devices','/help','/trial','/faq','/billing','/contact','/how-it-works','/streaming-checklist','/regions','/uk']);
 const staticFiles = new Map([
   ['/','index.html'], ['/account','portal.html'], ['/tv/admin','portal.html'], ['/checkout','portal.html'],
   ...[...publicPages.keys()].map(route=>[route,'portal.html']),
@@ -140,9 +140,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const reviews=createReviews(db);
   const chat=createChat(db);
   const notifications=createNotifications(db,base,requireOk);
-  let customerOps;
-  try { customerOps=createCustomerOperations({db,base,requireOk,storeSettings,key:env.ACCESS_DETAILS_KEY}); }
-  catch(error) { await db.close(); throw error; }
+  const customerOps=createCustomerOperations({db,base,requireOk,storeSettings,key:env.ACCESS_DETAILS_KEY});
   const adminData=createAdminData({db,chat,storeSettings,budget,smtp,notifications,notificationEvents,
     secureDelivery:customerOps.secureDelivery,trialDevices:supportedTrialDevices,requireOk});
   const confirmationUrl=(reference)=>new URL('/order-confirmation?order='+encodeURIComponent(reference),base).href;
@@ -335,6 +333,14 @@ export async function createApp({ env = process.env, path, workers = true, strip
       const get = req.method === 'GET';
       const post = req.method === 'POST';
       const read = get || req.method === 'HEAD';
+      const noSlash=route.endsWith('/') && route!=='/'?route.slice(0,-1):route;
+      const publicSlash=noSlash!==route && isPublicPage(noSlash);
+      const alias=!base.hostname.startsWith('www.') && req.headers.host?.toLowerCase()==='www.'+base.host;
+      if(read && (publicSlash || alias)) {
+        res.writeHead(308,{Location:base.origin+(publicSlash?noSlash:route)+url.search,'Cache-Control':'no-cache'});
+        res.end();
+        return;
+      }
       if (read && route === '/admin') {
         res.writeHead(308,{Location:'/tv/admin'+url.search,'Cache-Control':'no-cache'});
         res.end();
@@ -396,6 +402,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
             : file.endsWith('.html')?fileBytes.toString('utf8'):null;
           const bytes=html===null?fileBytes:Buffer.from(local?html:versionAssets(html));
           const type = file.split('.').at(-1);
+          if(type==='html' && !isPublicPage(route)) res.setHeader('X-Robots-Tag','noindex');
           const cache = route.startsWith(uiPrefix+'/') || /-v[12]\.webp$/.test(file) ? 'public,max-age=31536000,immutable'
             : ['webp','woff2','png','ico'].includes(type) ? 'public,max-age=86400' : 'no-cache';
           res.writeHead(200, { 'Content-Type': mime[type], 'Content-Length': bytes.length,
@@ -767,6 +774,9 @@ export async function createApp({ env = process.env, path, workers = true, strip
             detail:cloud?'Database read check on the configured Turso connection.':'Database read check on the local store.',
             ...(cloud?{url:'https://turso.tech/app'}:{})},
           {label:'Transactional email',state:mailState,detail:mailDetail},
+          {label:'Secure login delivery',state:customerOps.deliveryState,
+            detail:customerOps.secureDelivery?'Private access details are encrypted and shown only to the signed-in customer.'
+              :'Set a valid ACCESS_DETAILS_KEY in the hosting environment to enable encrypted access details.'},
           {label:'Google sign-in',state:google?'configured':'unconfigured',
             detail:google?'Callback: '+google.redirect:'No Google OAuth client configured.',url:'https://console.cloud.google.com/'},
           {label:'Legacy Stripe',state:stripe?'configured':'unconfigured',
@@ -878,7 +888,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         if (access) {
           let link; try { link=new URL(access); } catch { throw new HttpError(400,'Use a valid HTTPS access link.'); }
           requireOk(link.protocol==='https:' && !link.username && !link.password &&
-            ![...link.searchParams.keys()].some(key=>/^(user(?:name)?|pass(?:word)?|token|key|auth|secret)$/i.test(key)),
+            ![...link.searchParams.keys()].some(key=>/^(user(?:name)?|pass(?:word)?|token|key|auth|secret|code|access[_-]token|api[_-]key)$/i.test(key)),
             400,'Use a non-secret HTTPS link. Put credential-bearing links in private login details.');
         }
         const expires=expirationFrom(order.months);

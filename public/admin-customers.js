@@ -24,7 +24,7 @@ export function customerDialogs() {
     +'<div id="admin-account-body" class="stack"></div></section></dialog>'
     +'<dialog id="admin-email-dialog" class="console-dialog customer-email-dialog" aria-labelledby="admin-email-heading">'
     +'<form id="admin-email-form" class="panel stack"><header class="customer-dialog-header"><h2 id="admin-email-heading">Prepare customer email</h2>'
-    +button('Close','id="close-admin-email"')+'</header><p id="admin-email-target" class="muted"></p>'
+    +button('Close','id="close-admin-email" autofocus')+'</header><p id="admin-email-target" class="muted"></p>'
     +'<label>Email type<select id="admin-email-option" class="control" name="key" required></select></label>'
     +'<label>Subject<input id="admin-email-subject" name="subject" maxlength="160" autocomplete="off" required></label>'
     +'<label>Message<textarea id="admin-email-body" name="body" rows="9" maxlength="4000" required></textarea></label>'
@@ -45,7 +45,7 @@ function invoiceIssue(state) {
     +'<form class="stack" data-customer-operation="invoice"><div class="customer-record-grid"><label>Pass<select name="planId" class="control" required>'
     +'<option value="">Select a plan</option>'+state.plans.map(plan=>'<option value="'+safe(plan.id)+'" data-amount="'+safe((plan.amount/100).toFixed(2))+'">'
       +safe(plan.name)+' · '+safe(plan.months)+' mo</option>').join('')+'</select></label>'
-    +countries(state)+'<label>Quoted price (EUR)<input name="amount" type="number" min="1" max="1000" step="0.01" required></label></div>'
+    +countries(state)+'<label>Quoted price (EUR)<input name="amount" type="number" min="1" max="1000" step="0.01" inputmode="decimal" required></label></div>'
     +'<label>Message for customer (optional)<textarea name="message" maxlength="1000" rows="3"></textarea></label>'
     +'<p class="muted">Makes an unpaid invoice and queues its email. It does not charge the customer or record payment.</p>'
     +result+'<button class="button" type="submit">Send invoice</button></form></details>';
