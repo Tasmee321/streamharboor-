@@ -83,7 +83,7 @@ export function integrations(env, base) {
 }
 
 export async function queueMail(db, key, to, subject, body) {
-  await db.prepare('INSERT OR IGNORE INTO mail(message_key,recipient,subject,body) VALUES (?,?,?,?)').run(key, to, subject, body);
+  return db.prepare('INSERT OR IGNORE INTO mail(message_key,recipient,subject,body) VALUES (?,?,?,?)').run(key, to, subject, body);
 }
 export function createMailBudget(db, limit) {
   const usage=db.prepare('SELECT count(*) AS used FROM mail_attempts WHERE started>?');
@@ -127,6 +127,7 @@ export function startMailWorker(db, smtp, from, base, budget, schedule=()=>{}) {
           break;
         }
         try {
+          if(!await db.prepare("SELECT id FROM mail WHERE id=? AND status='queued' AND next_attempt=?").get(message.id,lease)) continue;
           await smtp.sendMail({from,to:message.recipient,...queuedMail({
             base,key:message.message_key,subject:message.subject,text:message.body,
           })});

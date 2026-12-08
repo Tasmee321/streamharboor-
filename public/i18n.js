@@ -449,6 +449,8 @@ Object.assign(en,{
   receiptTitle:'Payment receipt',receiptPrint:'Print or save as PDF',receiptRecordedAt:'Payment recorded on',
   receiptPaidAmount:'Amount paid (EUR)',receiptDocumentNote:'This receipt confirms the payment shown. It is not a tax invoice.',
   receiptUnavailable:'A payment receipt isn’t available for this order.',
+  privateAccessShow:'Show private login details',privateAccessHide:'Hide private login details',
+  privateAccessWarning:'Use these details in your streaming player. They are not your StreamHarbor account password. Keep them private.',
 });
 Object.assign(de,{
   accountWelcome:'Willkommen, {name}.',accessHeading:'Ihr Zugang',accessIntro:'Prüfen Sie Ihren Pass, Ihren Test und die nächsten Schritte.',
@@ -463,6 +465,8 @@ Object.assign(de,{
   receiptTitle:'Zahlungsbeleg',receiptPrint:'Drucken oder als PDF speichern',receiptRecordedAt:'Zahlung erfasst am',
   receiptPaidAmount:'Gezahlter Betrag (EUR)',receiptDocumentNote:'Dieser Beleg bestätigt die angezeigte Zahlung. Er ist keine Steuerrechnung.',
   receiptUnavailable:'Für diese Bestellung ist kein Zahlungsbeleg verfügbar.',
+  privateAccessShow:'Private Zugangsdaten anzeigen',privateAccessHide:'Private Zugangsdaten verbergen',
+  privateAccessWarning:'Verwenden Sie diese Daten im Streaming-Player. Sie sind nicht Ihr StreamHarbor-Passwort. Geben Sie sie nicht weiter.',
 });
 Object.assign(fr,{
   accountWelcome:'Bienvenue, {name}.',accessHeading:'Vos accès',accessIntro:'Consultez votre pass, votre essai et les prochaines étapes.',
@@ -477,6 +481,8 @@ Object.assign(fr,{
   receiptTitle:'Reçu de paiement',receiptPrint:'Imprimer ou enregistrer en PDF',receiptRecordedAt:'Paiement enregistré le',
   receiptPaidAmount:'Montant payé (EUR)',receiptDocumentNote:'Ce reçu confirme le paiement affiché. Ce n’est pas une facture fiscale.',
   receiptUnavailable:'Aucun reçu de paiement n’est disponible pour cette commande.',
+  privateAccessShow:'Afficher les identifiants privés',privateAccessHide:'Masquer les identifiants privés',
+  privateAccessWarning:'Utilisez ces identifiants dans votre lecteur. Ce n’est pas votre mot de passe StreamHarbor. Ne les partagez pas.',
 });
 
 const catalog = { en, de, fr };

@@ -21,13 +21,14 @@ const accountColumns="u.id,u.name,u.email,u.role,u.created_at,c.reference,"+effe
   +'(SELECT count(*) FROM orders o WHERE '+activeForUser+') AS active_passes,'
   +'(SELECT count(*) FROM orders o WHERE '+waitingForUser+') AS awaiting_passes';
 const accountFrom=' FROM users u JOIN customer_references c ON c.user_id=u.id LEFT JOIN trials t ON t.user_id=u.id CROSS JOIN input';
+const presentAccount='NOT EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=u.id)';
 
-export function createAdminData({db,chat,storeSettings,budget,smtp,notifications,notificationEvents,requireOk}) {
+export function createAdminData({db,chat,storeSettings,budget,smtp,notifications,notificationEvents,secureDelivery,trialDevices,requireOk}) {
   async function summary(now) {
     const [counts,orderActivity]=await Promise.all([
-      db.prepare(`SELECT (SELECT count(*) FROM users WHERE role='customer') AS customers,
-        count(CASE WHEN status='paid' THEN 1 END) AS waiting,
-        count(CASE WHEN status='active' AND expires_at>? THEN 1 END) AS active,
+      db.prepare(`SELECT (SELECT count(*) FROM users u WHERE role='customer' AND ${presentAccount}) AS customers,
+        count(CASE WHEN status='paid' AND NOT EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=orders.user_id) THEN 1 END) AS waiting,
+        count(CASE WHEN status='active' AND expires_at>? AND NOT EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=orders.user_id) THEN 1 END) AS active,
         coalesce(sum(CASE WHEN status IN ('paid','active') THEN amount ELSE 0 END),0) AS collected,
         (SELECT count(*) FROM trials WHERE status='pending') AS pendingTrials,
         (SELECT count(*) FROM trials WHERE status='active' AND expires_at>?) AS activeTrials,
@@ -45,25 +46,34 @@ export function createAdminData({db,chat,storeSettings,budget,smtp,notifications
   }
   async function accounts(now,{search='',filter='all',page=1}={}) {
     const list=await db.prepare('WITH input(now,search) AS (VALUES (?,?)) SELECT '+accountColumns+accountFrom
-      +' WHERE '+(filter==='all'?'':"u.role='customer' AND ")+accountFilters[filter]+` AND (input.search='' OR instr(lower(u.name),input.search)>0
+      +' WHERE '+presentAccount+' AND '+(filter==='all'?'':"u.role='customer' AND ")+accountFilters[filter]+` AND (input.search='' OR instr(lower(u.name),input.search)>0
         OR instr(lower(u.email),input.search)>0 OR input.search=lower(c.reference))
         ORDER BY u.rowid DESC LIMIT ? OFFSET ?`).all(now,search.toLowerCase(),accountSize+1,(page-1)*accountSize);
     return {users:list.slice(0,accountSize),accountPage:{page,size:accountSize,more:list.length>accountSize}};
   }
   async function customer(id) {
     const now=new Date().toISOString();
-    const account=await db.prepare('WITH input(now) AS (VALUES (?)) SELECT '+accountColumns+accountFrom+' WHERE u.id=?').get(now,id);
+    const account=await db.prepare('WITH input(now) AS (VALUES (?)) SELECT '+accountColumns+accountFrom+' WHERE u.id=? AND '+presentAccount).get(now,id);
     requireOk(account,404,'Account not found.');
-    const [orders,trial,invoices,chatRecords]=await Promise.all([
-      db.prepare(`SELECT r.reference,o.plan_name,o.status,o.amount,o.created_at,o.expires_at FROM orders o
+    const [orders,trial,invoices,chatRecords,notes,mail,plans,settings]=await Promise.all([
+      db.prepare(`SELECT o.id,r.reference,o.plan_name,o.status,o.amount,o.created_at,o.expires_at,
+        CASE WHEN o.mode='support-invoice' THEN o.payment_ref END AS invoice_reference FROM orders o
         JOIN order_references r ON r.order_id=o.id WHERE o.user_id=? AND o.mode IN (`+modes+') ORDER BY o.rowid DESC LIMIT 50').all(id),
       db.prepare(`SELECT t.status,t.device,t.country,t.expires_at,t.created_at,p.plan_name FROM trials t
         LEFT JOIN trial_plans p ON p.user_id=t.user_id WHERE t.user_id=?`).get(id),
-      db.prepare('SELECT id,status,plan_name,amount,created_at FROM invoice_requests WHERE user_id=? ORDER BY rowid DESC LIMIT 25').all(id),
+      db.prepare(`SELECT i.id,i.status,i.plan_name,i.amount,i.created_at,r.reference AS order_reference FROM invoice_requests i
+        LEFT JOIN orders o ON o.mode='support-invoice' AND o.user_id=i.user_id AND o.payment_ref=i.id
+        LEFT JOIN order_references r ON r.order_id=o.id WHERE i.user_id=? ORDER BY i.rowid DESC LIMIT 25`).all(id),
       db.prepare('SELECT count(*) AS total FROM messages WHERE user_id=?').get(id),
+      db.prepare('SELECT note,updated_at FROM customer_notes WHERE user_id=?').get(id),
+      db.prepare('SELECT subject,status,attempts,created_at FROM mail WHERE recipient=? ORDER BY id DESC LIMIT 25').all(account.email),
+      account.role==='customer'?db.prepare('SELECT id,name,amount,months FROM plans WHERE enabled=1 ORDER BY months').all():[],
+      account.role==='customer'?storeSettings():null,
     ]);
-    return {account,orders:orders.map(order=>({...order,status:order.status==='active' && order.expires_at<=now?'expired':order.status})),
-      trial:trial?{...trial,status:account.trial_status}:null,invoices,chatRecords:chatRecords.total};
+    return {account,orders:orders.map(order=>({...order,status:order.status==='active' && (!order.expires_at || order.expires_at<=now)?'expired':order.status})),
+      trial:trial?{...trial,status:account.trial_status}:null,invoices,chatRecords:chatRecords.total,
+      notes:notes || null,mail,plans,regions:settings?.regions || [],trialHours:settings?.trialHours,
+      privateAccessConfigured:secureDelivery,emailConfigured:Boolean(smtp),trialDevices};
   }
   async function read(user,url) {
     const owner=user.role==='owner';
@@ -84,7 +94,8 @@ export function createAdminData({db,chat,storeSettings,budget,smtp,notifications
         case 'Overview':return summary(now);
         case 'Orders':return rows('orders',await db.prepare(`SELECT o.id,o.user_id,r.reference,o.plan_name,o.months,o.amount,o.status,o.created_at,o.expires_at,o.mode,
           CASE WHEN o.status='active' AND o.expires_at<=? THEN 'expired' ELSE o.status END AS effective_status,
-          u.email,u.name,c.reference AS customer_reference,i.id AS invoice_reference,coalesce(d.code,i.coupon) AS coupon
+          u.email,u.name,c.reference AS customer_reference,i.id AS invoice_reference,coalesce(d.code,i.coupon) AS coupon,
+          EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=o.user_id) AS customer_removed
           FROM orders o JOIN users u ON u.id=o.user_id JOIN order_references r ON r.order_id=o.id
           JOIN customer_references c ON c.user_id=u.id LEFT JOIN order_discounts d ON d.order_id=o.id
           LEFT JOIN invoice_requests i ON o.mode='support-invoice' AND o.payment_ref=i.id

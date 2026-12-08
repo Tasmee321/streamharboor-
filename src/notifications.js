@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { queueMail } from './services.js';
+import { archivedEmail, hasWebAddress, looksPrivate } from './customer-operations.js';
+import { customerMailAction } from './mail-templates.js';
 
 const brand='StreamHarbor TV';
 const dayMs=86_400_000;
@@ -9,8 +11,8 @@ const scheduleLimit=24;
 export const notificationEvents=Object.freeze([
   {id:'welcome',label:'Welcome email',when:'An account is created.'},
   {id:'invoice',label:'Invoice request',when:'A customer requests an invoice.'},
-  {id:'receipt',label:'Order confirmation',when:'Payment is confirmed.'},
-  {id:'active',label:'Pass ready',when:'A paid pass is activated.'},
+  {id:'receipt',label:'Payment received / order confirmed',when:'Payment is confirmed.'},
+  {id:'active',label:'Order delivered',when:'A paid pass is activated and secure setup is ready.'},
   {id:'failed',label:'Payment did not complete',when:'A payment attempt fails.'},
   {id:'refund',label:'Refund confirmation',when:'An order is refunded.'},
   {id:'trial-request',label:'Trial request received',when:'A customer requests a trial.'},
@@ -50,7 +52,7 @@ export function createNotifications(db,base,requireOk) {
   async function customer(id,now=Date.now()) {
     requireOk(typeof id==='string' && id.length>0 && id.length<=128,400,'Choose a customer account.');
     const profile=await db.prepare(`SELECT u.id,u.name,u.email,r.reference FROM users u JOIN customer_references r ON r.user_id=u.id
-      WHERE u.id=? AND u.role='customer'`).get(id);
+      WHERE u.id=? AND u.role='customer' AND NOT EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=u.id)`).get(id);
     requireOk(profile,404,'Customer account not found.');
     const [orders,trial,invoices]=await Promise.all([
       db.prepare(`SELECT o.id,o.plan_name,o.amount,o.status,o.expires_at,r.reference FROM orders o
@@ -73,13 +75,14 @@ export function createNotifications(db,base,requireOk) {
       if(status==='paid' || status==='active') {
         const receipt=new URL('/order-confirmation',base);
         receipt.searchParams.set('order',reference);
-        options.push(notice('receipt',order.id,'Order confirmation · '+reference,'Your order is confirmed',
+        options.push(notice('receipt',order.id,'Payment received / order confirmed · '+reference,'Your order is confirmed',
           [...lines,'Amount paid: '+price(order.amount),'We recorded payment for this order.',receipt.href]));
       }
       if(status==='active' && Number.isFinite(expires)) {
         if(expires>now) {
-          options.push(notice('active',order.id,'Pass ready · '+reference,'Your pass is active',
-            [...lines,'Access ends '+dateLabel(expires)+'. Sign in to view your setup instructions.',accountUrl]));
+          options.push(notice('active',order.id,'Order delivered · '+reference,'Your order is delivered',
+            [...lines,'Access ends '+dateLabel(expires)+'. Sign in to view your private login details or setup instructions.',
+              new URL('/account#order-'+reference,base).href]));
           options.push(notice('expiry',order.id,'Renewal reminder · '+reference,'Renew your pass',
             [...lines,'Your pass ends '+dateLabel(expires)+'. You can choose a new pass to continue. Nothing is charged automatically.',plansUrl]));
         } else {
@@ -87,7 +90,7 @@ export function createNotifications(db,base,requireOk) {
             [...lines,'Your pass ended '+dateLabel(expires)+'. Choose a new pass if you’d like to continue.',plansUrl]));
         }
       } else if(status==='pending') {
-        options.push(notice('order-pending',order.id,'Awaiting payment · '+reference,'Your order is awaiting payment',
+        options.push(notice('order-pending',order.id,'Payment pending · '+reference,'Your order is awaiting payment',
           [...lines,'We have not recorded a payment for this order.',accountUrl]));
       } else if(status==='refunded') {
         options.push(notice('refund',order.id,'Refund confirmation · '+reference,'Your order was refunded',
@@ -106,7 +109,7 @@ export function createNotifications(db,base,requireOk) {
         [...detail,'Sign in to view the status of your request.',trialUrl]));
       if(trial.status==='active' && Number.isFinite(expires)) {
         options.push(expires>now
-          ?notice('trial-start',id,'Trial start','Your trial has started',[...detail,'Your trial ends '+dateLabel(expires)+'. Sign in for your setup instructions.',trialUrl])
+          ?notice('trial-start',id,'Trial active','Your trial has started',[...detail,'Your trial ends '+dateLabel(expires)+'. Sign in to view your private login details or setup instructions.',trialUrl])
           :notice('trial-end',id,'Trial end','Your trial has ended',[...detail,'Your trial ended '+dateLabel(expires)+'. Choose a pass if you’d like to continue.',trialUrl,plansUrl]));
       }
     }
@@ -114,9 +117,16 @@ export function createNotifications(db,base,requireOk) {
       const state=({requested:'Received',contacted:'Support is following up',closed:'Closed'})[invoice.status];
       if(state) options.push(notice('invoice',invoice.id,'Invoice update · '+invoice.id,'Your invoice request',
         ['Invoice reference: '+invoice.id,'Pass: '+invoice.plan_name,'Quoted total: '+price(invoice.amount),'Invoice request status: '+state+'.',
-          'This is not a payment confirmation.',accountUrl]));
+          'This is not a payment confirmation.',new URL('/account#invoices',base).href]));
+      if(invoice.status==='requested' || invoice.status==='contacted') options.push(notice('invoice-pending',invoice.id,
+        'Payment pending · '+invoice.id,'Your invoice is awaiting payment',
+        ['Invoice reference: '+invoice.id,'Pass: '+invoice.plan_name,'Amount due: '+price(invoice.amount),
+          'No payment has been recorded. If you already paid, contact support with this reference.',new URL('/account#invoices',base).href]));
     }
-    return {customer:profile,options};
+    return {customer:profile,options:options.map(item=>({...item,
+      editableBody:item.body.split('\n').filter(line=>!/^https?:\/\//i.test(line.trim())).join('\n'),
+      actionUrl:customerMailAction(base,item.key.split(':',1)[0],item.body).href,
+    }))};
   }
 
   return {
@@ -132,6 +142,7 @@ export function createNotifications(db,base,requireOk) {
       return value;
     },
     async automatic(key,to,subject,body) {
+      if(archivedEmail(to)) return false;
       const prefix=key.split(':',1)[0];
       const id=prefix==='trial-decision'
         ?(/trial (?:is ready|has started)/i.test(subject)?'trial-start':'trial-declined')
@@ -151,6 +162,7 @@ export function createNotifications(db,base,requireOk) {
             'Choose a new pass if you want to continue. Nothing is charged automatically.' || char(10) || ?
           FROM orders o JOIN users u ON u.id=o.user_id JOIN order_references r ON r.order_id=o.id
           WHERE o.mode IN `+eligibleModes+` AND o.status='active' AND o.expires_at>? AND o.expires_at<=?
+            AND NOT EXISTS (SELECT 1 FROM archived_customers a WHERE a.user_id=o.user_id)
             AND NOT EXISTS (SELECT 1 FROM mail WHERE message_key='expiry:' || o.id)
           ORDER BY o.expires_at,o.id LIMIT ?`).run(brand+': Your pass expires soon',plansUrl,current,stamp(now+renewalDays*dayMs),scheduleLimit),
         enabled['trial-end'] && db.prepare(`INSERT OR IGNORE INTO mail(message_key,recipient,subject,body)
@@ -158,17 +170,26 @@ export function createNotifications(db,base,requireOk) {
             'Your free trial ended ' || substr(t.expires_at,1,10) || ' ' || substr(t.expires_at,12,5) || ' UTC.' || char(10) ||
             'If you want to continue watching, you can choose a pass. No payment has been taken.' || char(10) || ?
           FROM trials t JOIN users u ON u.id=t.user_id WHERE t.status='active' AND t.expires_at>? AND t.expires_at<=?
+            AND NOT EXISTS (SELECT 1 FROM archived_customers a WHERE a.user_id=t.user_id)
             AND NOT EXISTS (SELECT 1 FROM mail WHERE message_key='trial-end:' || t.user_id)
           ORDER BY t.expires_at,t.user_id LIMIT ?`).run(brand+': Your trial has ended',plansUrl,stamp(now-dayMs),current,scheduleLimit),
       ]);
       return {renewals:renewal?.changes || 0,trials:trial?.changes || 0};
     },
     customer,
-    async manual(id,key,now=Date.now()) {
+    async manual(id,key,now=Date.now(),edits={}) {
       requireOk(typeof key==='string' && key.length<=160,400,'Choose a notification to send.');
       const {customer:profile,options}=await customer(id,now);
       const selected=options.find(option=>option.key===key);
       requireOk(selected,409,'That notification is no longer available for this account. Reload the email choices.');
+      const {subject:editedSubject,body:editedBody}=edits;
+      requireOk(editedSubject===undefined || typeof editedSubject==='string' && editedSubject.trim() && editedSubject.length<=160 &&
+        !/[\x00-\x1f\x7f\u2028\u2029]/.test(editedSubject) && !looksPrivate(editedSubject) && !hasWebAddress(editedSubject),400,'Write a one-line subject up to 160 characters.');
+      requireOk(editedBody===undefined || typeof editedBody==='string' && editedBody.trim() && editedBody.length<=4000 &&
+        !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(editedBody) && !looksPrivate(editedBody) && !hasWebAddress(editedBody),
+        400,'Write a plain-text message up to 4,000 characters. Do not include passwords, codes or links.');
+      const subject=editedSubject?.trim() || selected.subject;
+      const body=editedBody===undefined?selected.body:editedBody.trim()+'\n\n'+selected.actionUrl;
       const type=key.split(':',1)[0];
       const scope=createHash('sha256').update(id).update('\0').update(key).digest('hex');
       const prefix=type+':manual:'+scope+':';
@@ -177,7 +198,7 @@ export function createNotifications(db,base,requireOk) {
         SELECT ?,?,?,?,? WHERE NOT EXISTS (
           SELECT 1 FROM mail WHERE (message_key IN (?,?) OR message_key GLOB ?)
             AND (status='queued' OR created_at>=?)
-        )`).run(prefix+randomUUID(),profile.email,selected.subject,selected.body,sqlTime(now),
+        )`).run(prefix+randomUUID(),profile.email,subject,body,sqlTime(now),
           key,previous,prefix+'*',sqlTime(now-resendCooldown));
       requireOk(result.changes,409,'This notification is already queued or was sent recently. Check Email Delivery before retrying.');
       return {queued:true};

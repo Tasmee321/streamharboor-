@@ -16,13 +16,14 @@ import { publicIdentity } from './public-identity.js';
 import { createPublicMcp, mcpPath } from './public-mcp.js';
 import { createEmailAuth } from './email-auth.js';
 import { createReviews } from './reviews.js';
+import { createCustomerOperations, isCustomerId, looksPrivate, trialDevices as supportedTrialDevices } from './customer-operations.js';
 import { normalizeStorefront } from '../public/storefront-content.js';
 
 const publicRoot = new URL('../public/', import.meta.url);
 const databasePath = fileURLToPath(new URL('../data/yasir.sqlite', import.meta.url));
 const sessionLife = 14 * 86400;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const trialDevices = new Set(['Smart TV','Fire TV','Android','iOS','Windows','macOS','Other']);
+const trialDevices = new Set(supportedTrialDevices);
 const phonePattern=/^[1-9][0-9]{7,14}$/;
 const normalizePhone=value=>typeof value==='string'?value.trim().replace(/[+()\s-]/g,''):'';
 const defaultRegionList='DE,IE,GB,US,CA,FR,PK,AE';
@@ -48,6 +49,7 @@ const staticFiles = new Map([
   ['/styles.css','styles.css'], ['/cinema.css','cinema.css'], ['/app.js','app.js'], ['/portal.js','portal.js'], ['/i18n.js','i18n.js'],
   ['/site-pages.js','site-pages.js'], ['/auth.js','auth.js'], ['/whatsapp.js','whatsapp.js'], ['/store-menu.js','store-menu.js'],
   ['/storefront-content.js','storefront-content.js'], ['/payment-receipt.js','payment-receipt.js'],
+  ['/admin-customers.js','admin-customers.js'],
   ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'], ['/favicon.png','favicon.png'], ['/favicon.ico','favicon.ico'],
   ['/media/hero.webp','media/hero.webp'], ['/media/sports.webp','media/sports.webp'],
   ['/media/films.webp','media/films.webp'], ['/media/world.webp','media/world.webp'], ['/mark.svg','mark.svg'],
@@ -138,7 +140,11 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const reviews=createReviews(db);
   const chat=createChat(db);
   const notifications=createNotifications(db,base,requireOk);
-  const adminData=createAdminData({db,chat,storeSettings,budget,smtp,notifications,notificationEvents,requireOk});
+  let customerOps;
+  try { customerOps=createCustomerOperations({db,base,requireOk,storeSettings,key:env.ACCESS_DETAILS_KEY}); }
+  catch(error) { await db.close(); throw error; }
+  const adminData=createAdminData({db,chat,storeSettings,budget,smtp,notifications,notificationEvents,
+    secureDelivery:customerOps.secureDelivery,trialDevices:supportedTrialDevices,requireOk});
   const confirmationUrl=(reference)=>new URL('/order-confirmation?order='+encodeURIComponent(reference),base).href;
   async function welcome(id,name,email) {
     const {reference}=await db.prepare('SELECT reference FROM customer_references WHERE user_id=?').get(id);
@@ -234,12 +240,15 @@ export async function createApp({ env = process.env, path, workers = true, strip
   async function actor(req) {
     const token = cookieOf(req, 'yasir_session');
     return token ? (await db.prepare(`SELECT u.id,u.name,u.email,u.role,c.reference FROM sessions s JOIN users u ON u.id=s.user_id
-      JOIN customer_references c ON c.user_id=u.id WHERE s.token=? AND s.expires>?`).get(hash(token), Date.now())) : null;
+      JOIN customer_references c ON c.user_id=u.id WHERE s.token=? AND s.expires>?
+      AND NOT EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=u.id)`).get(hash(token), Date.now())) : null;
   }
   async function login(res, id) {
     const token = secret();
     await db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
-    await db.prepare('INSERT INTO sessions(token,user_id,expires) VALUES (?,?,?)').run(hash(token),id,Date.now()+sessionLife*1000);
+    const session=await db.prepare(`INSERT INTO sessions(token,user_id,expires) SELECT ?,?,?
+      WHERE NOT EXISTS(SELECT 1 FROM archived_customers WHERE user_id=?)`).run(hash(token),id,Date.now()+sessionLife*1000,id);
+    requireOk(session.changes,401,'This account is no longer available.');
     cookie(res,'yasir_session',token,sessionLife,secure);
   }
   const orderDetails=`SELECT o.*,r.reference,CASE WHEN o.mode='support-invoice' THEN o.payment_ref END AS invoice_reference
@@ -250,6 +259,9 @@ export async function createApp({ env = process.env, path, workers = true, strip
   function requireUser(user) { requireOk(user,401,'Sign in to continue.'); }
   function requireStaff(user) { requireOk(user && user.role !== 'customer',403,'Staff access required.'); }
   function requireOwner(user) { requireOk(user?.role === 'owner',403,'Owner access required.'); }
+  async function requirePresent(id) {
+    requireOk(!await db.prepare('SELECT 1 FROM archived_customers WHERE user_id=?').get(id),404,'Customer account not found.');
+  }
   async function oauthDestination(value, plan) {
     if(value==='admin') return '/tv/admin';
     if(value==='checkout' || value==='trial') {
@@ -269,11 +281,14 @@ export async function createApp({ env = process.env, path, workers = true, strip
       AND name='StreamHarbor Support' AND id>coalesce((SELECT seen FROM chat_reads WHERE subject=?),0)`).get(identity.key,identity.subject)).total;
   }
   async function trialOf(user) {
-    const trial=(await db.prepare('SELECT t.status,t.device,t.country,t.note,t.expires_at,t.created_at,p.plan_name FROM trials t LEFT JOIN trial_plans p ON p.user_id=t.user_id WHERE t.user_id=?').get(user.id));
+    const trial=await db.prepare(`SELECT t.status,t.device,t.country,t.note,t.expires_at,t.created_at,p.plan_name,
+      EXISTS(SELECT 1 FROM private_access_details d WHERE d.scope='trial' AND d.entity_id=t.user_id AND d.user_id=t.user_id) AS has_private_details
+      FROM trials t LEFT JOIN trial_plans p ON p.user_id=t.user_id WHERE t.user_id=?`).get(user.id);
     if(!trial) return null;
     if(trial.status==='active' && (!trial.expires_at || trial.expires_at<=new Date().toISOString())) {
       trial.status='expired';trial.note=null;
     }
+    trial.has_private_details=trial.status==='active' && Boolean(trial.has_private_details);
     return trial;
   }
   const couponCode = (value) => field(value,32).toUpperCase();
@@ -417,7 +432,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const whatsapp=settings.whatsappEnabled?settings.whatsappNumber:'';
         return json(res,{ user, google:Boolean(google), emailCode:Boolean(smtp), payments:false,
           whatsapp,invoiceAssistance:settings.invoiceEnabled,supportEmail:settings.supportEmail,trialEnabled:settings.trialEnabled,trialHours:settings.trialHours,
-          storefront:settings.storefront,autoAnswers:settings.autoAnswers,guestChat:Boolean(cookieOf(req,'yasir_chat')),regions:settings.regions, channelCount, plans });
+          storefront:settings.storefront,autoAnswers:settings.autoAnswers,guestChat:Boolean(cookieOf(req,'yasir_chat')),regions:settings.regions, channelCount, plans,
+          ...(user && user.role!=='customer'?{privateAccessConfigured:customerOps.secureDelivery}:{}) });
       }
       if (get && route === '/api/region/price') {
         const country=url.searchParams.get('country');
@@ -558,6 +574,14 @@ export async function createApp({ env = process.env, path, workers = true, strip
         catalog=undefined;
         return json(res,{review:await reviews.own(user.id)});
       }
+      if (get && route==='/api/account/access') {
+        requireUser(user);
+        limit(req,'private-access',30);
+        const scope=url.searchParams.get('scope');
+        const entity=scope==='trial'?user.id:url.searchParams.get('order');
+        requireOk(['trial','order'].includes(scope) && isCustomerId(entity),400,'Choose a valid access record.');
+        return json(res,await customerOps.reveal(user.id,scope,entity));
+      }
       if (get && route === '/api/account') {
         requireUser(user);
         const now=new Date().toISOString();
@@ -566,11 +590,13 @@ export async function createApp({ env = process.env, path, workers = true, strip
           CASE WHEN o.status='active' AND (o.expires_at IS NULL OR o.expires_at<=?) THEN 'expired' ELSE o.status END AS status,
           CASE WHEN o.status='active' AND o.expires_at>? THEN o.access_url END AS access_url,
           CASE WHEN o.status='active' AND o.expires_at>? THEN o.setup_note END AS setup_note,
+          (o.status='active' AND o.expires_at>? AND EXISTS(SELECT 1 FROM private_access_details d
+            WHERE d.scope='order' AND d.entity_id=o.id AND d.user_id=o.user_id)) AS has_private_details,
           coalesce(d.code,i.coupon) AS coupon,i.id AS invoice_reference,regions.country
           FROM orders o JOIN order_references r ON r.order_id=o.id
           LEFT JOIN invoice_requests i ON o.mode='support-invoice' AND i.id=o.payment_ref AND i.user_id=o.user_id
           LEFT JOIN order_discounts d ON d.order_id=o.id LEFT JOIN order_regions regions ON regions.order_id=o.id
-          WHERE o.user_id=? AND o.mode IN ('stripe','support-invoice') ORDER BY o.rowid DESC LIMIT 100`).all(now,now,now,user.id)),
+          WHERE o.user_id=? AND o.mode IN ('stripe','support-invoice') ORDER BY o.rowid DESC LIMIT 100`).all(now,now,now,now,user.id)),
           invoices:await db.prepare(`SELECT i.id,i.plan_name,i.months,i.amount,i.status,i.created_at,r.reference AS order_reference
             FROM invoice_requests i LEFT JOIN orders o ON o.mode='support-invoice' AND o.payment_ref=i.id AND o.user_id=i.user_id
             LEFT JOIN order_references r ON r.order_id=o.id WHERE i.user_id=? ORDER BY i.rowid DESC LIMIT 25`).all(user.id) });
@@ -591,7 +617,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         requireUser(user);
         const name=field((await requestBody(req)).name,80);
         requireOk(name && name.length<=80,400,'Enter a display name.');
-        await db.prepare('UPDATE users SET name=? WHERE id=?').run(name,user.id);
+        await db.prepare('UPDATE users SET name=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM archived_customers WHERE user_id=users.id)').run(name,user.id);
         return json(res,{ ok:true });
       }
       if (get && route==='/api/trial') {
@@ -602,6 +628,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         requireUser(user);limit(req,'trial',8);
         const {device,country,planId}=await requestBody(req);
         await transaction(db,async ()=>{
+          await requirePresent(user.id);
           const settings=await storeSettings();
           requireOk(settings.trialEnabled,503,'New free trial requests are currently paused.');
           requireOk(trialDevices.has(device) && settings.regions.includes(country),400,'Choose a listed device and country.');
@@ -630,6 +657,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const {plan,code,total}=(await quote(body));
         requireOk(body.expectedTotal===total,409,'The price changed. Review your total before requesting an invoice.');
         const invoice=(await transaction(db,async ()=>{
+          await requirePresent(user.id);
           const existing=(await db.prepare(`SELECT id FROM invoice_requests WHERE user_id=? AND plan_id=? AND months=? AND
             connections=? AND country=? AND coupon=? AND amount=? AND status IN ('requested','contacted') ORDER BY rowid DESC LIMIT 1`)
             .get(user.id,plan.id,plan.months,plan.connections,body.country,code,total));
@@ -760,8 +788,23 @@ export async function createApp({ env = process.env, path, workers = true, strip
         requireOwner(user);
         limit(req,'admin-account',60);
         const id=field(url.searchParams.get('user'),80);
-        requireOk(/^[a-z0-9_-]{1,80}$/i.test(id),400,'Choose a valid account.');
+        requireOk(isCustomerId(id),400,'Choose a valid account.');
         return json(res,await adminData.customer(id));
+      }
+      if(post && ['/api/admin/account/notes','/api/admin/account/invoice','/api/admin/account/delete'].includes(route)) {
+        requireOwner(user);
+        const action=route.split('/').at(-1);
+        limit(req,'account-'+action,action==='notes'?45:20);
+        const input=await requestBody(req);
+        if(action==='invoice') requireOk(smtp,503,'Configure the SMTP connection before sending an invoice.');
+        const response=await transaction(db,async()=>{
+          const saved=action==='notes'?await customerOps.saveNotes(input.userId,input.note)
+            :action==='invoice'?await customerOps.issueInvoice(input):await customerOps.remove(input.userId,input.reference);
+          await audit(user,({notes:'customer.notes-saved',invoice:'invoice.issued',delete:'customer.removed'})[action],saved.id || input.userId);
+          return saved;
+        });
+        if(action==='delete') catalog=undefined;
+        return json(res,response,action==='invoice'?201:200);
       }
       if (post && route==='/api/admin/mail/settings') {
         requireOwner(user);
@@ -784,7 +827,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const key=field(input.key,160);
         requireOk(key && key.length<=160,400,'Choose an email for this account.');
         const result=await transaction(db,async()=>{
-          const queued=await notifications.manual(id,key);
+          const queued=await notifications.manual(id,key,Date.now(),{subject:input.subject,body:input.body});
           await audit(user,'email.manually-queued',id+':'+key);
           return queued;
         });
@@ -793,7 +836,9 @@ export async function createApp({ env = process.env, path, workers = true, strip
       if (route === '/api/admin/chat' && (get || post)) {
         requireStaff(user);
         const thread=field(url.searchParams.get('thread'),64);
-        const target=(await db.prepare('SELECT user_id,guest_id FROM messages WHERE user_id=? OR guest_id=? LIMIT 1').get(thread,thread));
+        const member=await db.prepare(`SELECT u.id AS user_id,NULL AS guest_id FROM users u WHERE u.id=?
+          AND NOT EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=u.id)`).get(thread);
+        const target=member || await db.prepare('SELECT NULL AS user_id,guest_id FROM messages WHERE guest_id=? LIMIT 1').get(thread);
         requireOk(target,404,'Conversation not found.');
         const identity=target.user_id?{column:'user_id',key:target.user_id,subject:'user:'+target.user_id}
           :{column:'guest_id',key:target.guest_id,subject:'guest:'+target.guest_id};
@@ -812,7 +857,9 @@ export async function createApp({ env = process.env, path, workers = true, strip
           }
           const message=field(body.message,1000);
           requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
+          requireOk(!looksPrivate(message),400,'Send passwords or codes through secure access delivery, not chat.');
           await transaction(db,async()=>{
+            if(target.user_id) await requirePresent(target.user_id);
             await db.prepare("INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,'staff',?,?)").run(target.user_id,target.guest_id,message,'StreamHarbor Support');
             await chat.finishHandoff(identity.subject);
             await chat.setTyping(identity,'staff',false);
@@ -825,37 +872,51 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const body=await requestBody(req);
         const order=(await orderOf(field(body.id,36)));
         requireOk(order?.status==='paid',409,'Only paid orders can be activated.');
-        const note=field(body.note,1000),access=field(body.access,500);
-        requireOk(note.length<=1000 && access.length<=500 && (note || access),400,'Enter device setup instructions or an access link.');
+        const note=field(body.note,1000),access=field(body.access,500),details=customerOps.deliveryInput(body.details);
+        requireOk(note.length<=1000 && access.length<=500 && (note || access || details),400,'Enter setup instructions, an access link or private login details.');
+        requireOk(!looksPrivate(note),400,'Put passwords in private login details, not setup notes.');
         if (access) {
           let link; try { link=new URL(access); } catch { throw new HttpError(400,'Use a valid HTTPS access link.'); }
-          requireOk(link.protocol==='https:' && !link.username && !link.password,400,'Use an HTTPS access link without embedded credentials.');
+          requireOk(link.protocol==='https:' && !link.username && !link.password &&
+            ![...link.searchParams.keys()].some(key=>/^(user(?:name)?|pass(?:word)?|token|key|auth|secret)$/i.test(key)),
+            400,'Use a non-secret HTTPS link. Put credential-bearing links in private login details.');
         }
         const expires=expirationFrom(order.months);
         await transaction(db,async ()=>{
+          await requirePresent(order.user_id);
           requireOk((await db.prepare("UPDATE orders SET status='active',expires_at=?,access_url=?,setup_note=? WHERE id=? AND status='paid'")
             .run(expires,access || null,note || null,order.id)).changes,409,'This order is no longer waiting for activation.');
+          await customerOps.saveDetails('order',order.id,order.user_id,details);
           await audit(user,'order.activated',order.id);
-          await notifications.automatic('active:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Your pass is active',
+          await notifications.automatic('active:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Your order is delivered',
             'Order reference: '+order.reference+'\nPass: '+order.plan_name+'\nAccess ends on '+expires.slice(0,10)+' (UTC).'
-              +'\nSign in to view your setup instructions:\n'+new URL('/account',base).href);
+              +'\nSign in to view your private login details or setup instructions:\n'+new URL('/account#order-'+order.reference,base).href);
         });
         return json(res,{ ok:true });
       }
       if (post && route === '/api/admin/trial') {
         requireStaff(user);
         const body=await requestBody(req);
-        const id=field(body.id,36), action=body.action, note=field(body.note,1500);
-        requireOk(id && ['active','declined'].includes(action) && note.length<=1500 &&
-          (action==='declined' || note),400,'Enter setup instructions to activate this trial.');
+        const id=field(body.id,80), action=body.action, note=field(body.note,1500),details=customerOps.deliveryInput(body.details);
+        if(body.create===true) requireOwner(user);
+        requireOk(isCustomerId(id) && ['active','declined'].includes(action) && note.length<=1500 &&
+          (action==='active'?(note || details):!details),400,'Enter setup instructions or private login details to activate this trial.');
+        requireOk(!looksPrivate(note),400,'Put passwords in private login details, not trial notes.');
         await transaction(db,async ()=>{
-          const expires=action==='active'?new Date(Date.now()+(await storeSettings()).trialHours*3_600_000).toISOString():null;
+          await requirePresent(id);
+          const starts=action==='active',settings=starts?await storeSettings():null;
+          if(body.create===true && starts && !await db.prepare('SELECT 1 FROM trials WHERE user_id=?').get(id)) {
+            await customerOps.customer(id);
+            requireOk(trialDevices.has(body.device) && settings.regions.includes(body.country),400,'Choose a supported device and country.');
+            await db.prepare('INSERT INTO trials(user_id,device,country) VALUES (?,?,?)').run(id,body.device,body.country);
+          }
+          const expires=starts?new Date(Date.now()+settings.trialHours*3_600_000).toISOString():null;
           requireOk((await db.prepare("UPDATE trials SET status=?,note=?,expires_at=? WHERE user_id=? AND status='pending'").run(action,note || null,expires,id)).changes,409,'This trial was already reviewed.');
+          if(starts) await customerOps.saveDetails('trial',id,id,details);
           await audit(user,'trial.'+action,id);
-          const starts=action==='active';
           await notifications.automatic((starts?'trial-start:':'trial-declined:')+id,(await userOf(id)).email,
             starts?'StreamHarbor TV: Your trial has started':'StreamHarbor TV: Trial request update',
-            (starts?'Your free trial is active until '+expires.slice(0,16).replace('T',' ')+' UTC. Sign in for setup instructions.'
+            (starts?'Your free trial is active until '+expires.slice(0,16).replace('T',' ')+' UTC. Sign in for your private login details or setup instructions.'
               :'We reviewed your trial request. See the status in your account.')+'\n'+new URL('/trial',base).href);
         });
         return json(res,{ ok:true });
@@ -872,6 +933,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         } else requireOk(body.refundedOffline===true,400,'Confirm that the refund was already sent outside StreamHarbor TV.');
         await transaction(db,async ()=>{
           if (!(await db.prepare("UPDATE orders SET status='refunded',access_url=NULL,setup_note=NULL WHERE id=? AND status IN ('paid','active')").run(order.id)).changes) return;
+          await db.prepare("DELETE FROM private_access_details WHERE scope='order' AND entity_id=?").run(order.id);
           await audit(user,'order.refunded',order.id);
           await notifications.automatic('refund:'+order.id,(await userOf(order.user_id)).email,'StreamHarbor TV: Order refunded',
             'Order reference: '+order.reference+'\nYour order was refunded.');
@@ -943,6 +1005,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const receipt=await transaction(db,async()=>{
           const invoice=await db.prepare('SELECT i.*,u.email FROM invoice_requests i JOIN users u ON u.id=i.user_id WHERE i.id=?').get(id);
           requireOk(invoice,404,'Invoice request not found.');
+          await requirePresent(invoice.user_id);
           const existing=await db.prepare(`SELECT o.id AS orderId,r.reference FROM orders o
             JOIN order_references r ON r.order_id=o.id WHERE o.mode='support-invoice' AND o.payment_ref=?`).get(id);
           if(existing) return existing;
@@ -969,7 +1032,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
           memo.length<=1000,400,'Invalid invoice update.');
         await transaction(db,async ()=>{
           requireOk(!(await db.prepare("SELECT id FROM orders WHERE mode='support-invoice' AND payment_ref=?").get(id)),409,'This invoice has a recorded payment. Manage the linked order instead.');
-          requireOk((await db.prepare('UPDATE invoice_requests SET status=?,staff_note=? WHERE id=?').run(status,memo,id)).changes,404,'Invoice request not found.');
+          requireOk((await db.prepare(`UPDATE invoice_requests SET status=?,staff_note=? WHERE id=?
+            AND NOT EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=invoice_requests.user_id)`).run(status,memo,id)).changes,404,'Invoice request not found.');
           await audit(user,'invoice.'+status,id);
         });
         return json(res,{ok:true});
@@ -997,7 +1061,8 @@ export async function createApp({ env = process.env, path, workers = true, strip
         const { id,role }=await requestBody(req);
         requireOk(typeof id==='string' && ['support','customer'].includes(role),400,'Invalid role.');
         await transaction(db,async ()=>{
-          requireOk((await db.prepare("UPDATE users SET role=? WHERE id=? AND role!='owner'").run(role,id)).changes,404,'Eligible account not found.');
+          requireOk((await db.prepare(`UPDATE users SET role=? WHERE id=? AND role!='owner'
+            AND NOT EXISTS(SELECT 1 FROM archived_customers a WHERE a.user_id=users.id)`).run(role,id)).changes,404,'Eligible account not found.');
           await audit(user,'role.'+role,id);
         });
         return json(res,{ ok:true });

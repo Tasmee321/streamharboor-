@@ -80,6 +80,16 @@ const schema=`
     CREATE INDEX IF NOT EXISTS trials_lifecycle ON trials(status,expires_at);
     CREATE TABLE IF NOT EXISTS trial_plans(user_id TEXT PRIMARY KEY REFERENCES trials(user_id) ON DELETE CASCADE,
       plan_id TEXT NOT NULL REFERENCES plans(id),plan_name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS archived_customers(
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, removed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS customer_notes(
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, note TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS private_access_details(
+      scope TEXT NOT NULL CHECK(scope IN ('order','trial')), entity_id TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, sealed TEXT NOT NULL,
+      PRIMARY KEY(scope,entity_id));
+    CREATE INDEX IF NOT EXISTS private_access_by_customer ON private_access_details(user_id);
     CREATE TABLE IF NOT EXISTS customer_reviews(
       id TEXT PRIMARY KEY,user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
       display_name TEXT NOT NULL,rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),body TEXT NOT NULL,
@@ -94,6 +104,7 @@ const schema=`
       attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE INDEX IF NOT EXISTS mail_due ON mail(status,next_attempt,id);
+    CREATE INDEX IF NOT EXISTS mail_recipient_history ON mail(recipient,id);
     CREATE TABLE IF NOT EXISTS oauth_attempts(state TEXT PRIMARY KEY, verifier TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS auth_challenges(id TEXT PRIMARY KEY,email TEXT NOT NULL,purpose TEXT NOT NULL,
       user_id TEXT REFERENCES users(id) ON DELETE CASCADE,credential TEXT,digest TEXT NOT NULL,
