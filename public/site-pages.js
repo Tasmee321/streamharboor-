@@ -135,6 +135,7 @@ export function renderSitePage(root,path,boot,country) {
       +'<section class="panel stack"><h2>'+clean('howPage')+'</h2><p class="muted">'+clean('pricingCopy')+'</p><p class="muted">'+clean('availability')
       +'</p><div class="portal-links">'+anchor('/how-it-works','howPage')+anchor('/regions','regionLineup',true)+'</div></section></div>';
   } else if(path==='/contact') {
+    const business=root.querySelector('[data-public-business]');
     root.innerHTML=intro('contactPage',t('faqCopy'))+'<div class="details-grid">'+tile(t('chat'),t('chatEmpty'),'/?chat=1','openChat','01')
       +tile(t('getSetupHelp'),t('regionVerify'),'/devices','helpGuides','02')
       +tile(t('refundPolicy'),'For billing or activation questions, include your order ID when you message support. Never share passwords or full card details.','/refunds','refundPolicy','03')
@@ -142,5 +143,6 @@ export function renderSitePage(root,path,boot,country) {
       +whatsappButton(boot.whatsapp,t('waGreeting'))
       +(boot.supportEmail?'<a class="button button-outline" href="mailto:'+safe(boot.supportEmail)+'">'+clean('email')+'</a>':'')
       +anchor('/faq','faqPage',true)+'</div></div>';
+    if(business) root.append(business);
   }
 }

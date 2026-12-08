@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createClient } from '@libsql/client/web';
+import { contentRevisionsSchema } from './content-revisions.js';
 
 const schema=`
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
@@ -97,6 +98,7 @@ const schema=`
     CREATE TABLE IF NOT EXISTS auth_challenges(id TEXT PRIMARY KEY,email TEXT NOT NULL,purpose TEXT NOT NULL,
       user_id TEXT REFERENCES users(id) ON DELETE CASCADE,credential TEXT,digest TEXT NOT NULL,
       issued INTEGER NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,UNIQUE(email,purpose));
+    ${contentRevisionsSchema}
     CREATE INDEX IF NOT EXISTS auth_challenges_expiry ON auth_challenges(expires);
   `;
 const defaults=[['monthly','Monthly',1,1299,1],['quarterly','Quarterly',3,2599,1],

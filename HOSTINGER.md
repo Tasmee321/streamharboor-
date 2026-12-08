@@ -29,6 +29,10 @@ Use the same Turso database if you want to retain its orders, accounts and setti
 
 In **Admin → Settings**, set the public WhatsApp number and trial duration (72 hours by default). **Admin → Integrations** checks the database and SMTP authentication from the deployed server without delivering mail. Follow the [Hostinger Email checklist](INTEGRATIONS.md#hostinger-email-smtp) for domain and delivery checks.
 
+### Public business details (optional)
+
+The organization schema and Contact page use United Kingdom as the business country and only show the WhatsApp support number when enabled. In the Node.js app's hPanel environment variables, set `PUBLIC_BUSINESS_STREET_ADDRESS`, `PUBLIC_BUSINESS_LOCALITY`, `PUBLIC_BUSINESS_REGION`, and `PUBLIC_BUSINESS_POSTAL_CODE` only for a confirmed address you want publicly visible. Set `PUBLIC_SAME_AS` to a comma-separated list of official HTTPS social or directory profile URLs. Leave it blank if you do not have any. Do not use private invite links or links containing access tokens. Set `PUBLIC_IDENTITY_LASTMOD` to the actual change date (`YYYY-MM-DD`) when publishing these details. Restart or redeploy from hPanel after editing the environment. No DNS changes are needed.
+
 ### Keep timed email checks running
 
 The email worker checks due notices on startup and while the Node.js app is running. If the hosting plan stops an idle app, create an hPanel **Cron Job** for the existing domain that runs every five minutes (custom command below). This read-only check wakes the existing app; it requires no token and does not by itself send a message. Daily SMTP limits and the ordinary outbox still apply.

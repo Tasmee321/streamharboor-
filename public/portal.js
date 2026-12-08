@@ -9,6 +9,8 @@ import { paymentReceiptData } from './payment-receipt.js';
 const $=(selector)=>document.querySelector(selector);
 const root=$('#portal'), locationPath=location.pathname, query=new URLSearchParams(location.search);
 const policyKey=root.querySelector('[data-policy-page]')?.dataset.policyPage;
+const publicFallback=root.querySelector('[data-public-summary]')?root.cloneNode(true):null;
+const publicTitle=publicFallback || policyKey?document.title:'';
 let boot, admin, activeTab='Overview', activeThread, threadTimer, messagesKey, billingLookup='';
 let accountLookup='', accountFilter='all', accountPage=1, adminRenderVersion=0;
 const listPages={Orders:1,Invoices:1,Trials:1};
@@ -110,7 +112,14 @@ function accessTime(value,timeZone) {
   return '<time datetime="'+safe(value)+'">'+safe(localized)+'</time>';
 }
 function showFatal(error) {
-  if (!policyKey) root.innerHTML=title('Could not open this page','STREAMHARBOR TV')+note(error.message);
+  if (policyKey) return;
+  if (publicFallback) {
+    // Missing JS dependencies or blocked API requests must not replace the public page with an error.
+    if (!root.querySelector('[data-public-summary]')) root.replaceChildren(...publicFallback.cloneNode(true).childNodes);
+    document.title=publicTitle;
+    return;
+  }
+  root.innerHTML=title('Could not open this page','STREAMHARBOR TV')+note(error.message);
 }
 function onSubmit(selector,action) {
   const form=$(selector);
@@ -1172,7 +1181,7 @@ async function render() {
   updateCart();
   const pageKey=policyKey || ({'/checkout':'prepareInvoice','/tv/admin':'admin','/trial':'freeTrial','/regions':'regionLineup','/help':'helpGuides',
     '/order-confirmation':receiptView?'receiptTitle':'orderConfirmation'})[locationPath] || sitePageTitles[locationPath] || 'myAccount';
-  document.title=(pageKey==='admin'?'Admin workspace':t(pageKey))+' · StreamHarbor TV';
+  document.title=publicTitle && currentLanguage()==='en'?publicTitle:(pageKey==='admin'?'Admin workspace':t(pageKey))+' · StreamHarbor TV';
   $('#logout').hidden=!boot?.user;
   if(policyKey) return;
   if(locationPath==='/checkout') checkout();

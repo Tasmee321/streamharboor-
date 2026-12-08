@@ -369,6 +369,7 @@
 @media(prefers-reduced-motion:no-preference){.whatsapp-popover[open],.member-code-banner{animation:rim-in .24s ease-out both}.member-tabs button,.whatsapp-launch,.member-link{transition:background-color .18s,color .18s,border-color .18s}}
 @media(max-width:760px){.cinema .auth-layout{grid-template-columns:1fr;max-width:540px}.cinema .auth-panel{grid-row:1}.cinema .auth-art{min-height:240px}.cinema .auth-art h2{font-size:clamp(31px,7vw,44px)}}
 .details-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.public-business{margin-top:22px;overflow-wrap:anywhere}
 .detail-tile{display:flex;flex-direction:column;gap:11px;min-height:226px;border-bottom-width:4px}
 .detail-tile .eyebrow{color:var(--accent)}
 .detail-tile h2{margin:0}

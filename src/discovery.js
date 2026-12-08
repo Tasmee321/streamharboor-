@@ -1,5 +1,7 @@
 import { deviceGuideNote, homeScenes } from '../public/storefront-content.js';
 import { policies } from './policies.js';
+import { publicAddressLine, supportTelephone } from './public-identity.js';
+import { publicPages, publicLastmod } from './public-pages.js';
 
 const brand = 'StreamHarbor TV';
 const summary = 'StreamHarbor TV offers one-time IPTV passes for compatible smart TVs, streaming devices, phones and computers. Passes do not renew automatically. Programming and device availability vary by region and pass.';
@@ -8,10 +10,37 @@ const absolute = (path,base) => new URL(path,base).href;
 const euros = (plan) => (plan.amount/100).toFixed(2);
 const trialPaused='New free trial requests are currently paused. Existing trials and requests are not affected.';
 const invoicesPaused='New invoice requests are currently paused. Contact support if you already have an invoice.';
+const regionName = new Intl.DisplayNames('en',{type:'region'});
+const regionList=settings=>settings.regions?.map(code=>regionName.of(code)+' ('+code+')').join(', ') || '';
+export const markdownType='text/markdown; charset=utf-8';
+
+export function acceptsMarkdown(accept='') {
+  const quality=new Map();
+  for (const item of accept.toLowerCase().split(',')) {
+    const [media,...parameters]=item.trim().split(';');
+    const q=parameters.map(value=>value.match(/^\s*q\s*=\s*(.*)$/)?.[1].trim()).find(value=>value!==undefined);
+    const value=q===undefined?1:/^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?|\.\d{1,3})$/.test(q)?Number(q):0;
+    quality.set(media.trim(),Math.max(value,quality.get(media.trim()) ?? 0));
+  }
+  const markdown=quality.get('text/markdown') ?? 0;
+  const html=quality.get('text/html') ?? quality.get('text/*') ?? quality.get('*/*') ?? 0;
+  return markdown>0 && markdown>=html;
+}
 function staticPlans(plans) {
   return plans.map(plan=>'<article class="plan"><p class="eyebrow">'+plan.months+' month'+(plan.months===1?'':'s')
     +'</p><h3>'+escapeMarkup(plan.name)+'</h3><p class="amount">€'+euros(plan)
     +'</p><p>'+plan.connections+' simultaneous stream'+(plan.connections===1?'':'s')+'</p></article>').join('');
+}
+function pricingContent(plans,settings) {
+  const invoice=settings.invoiceEnabled===false?invoicesPaused:
+    'Prepare an invoice request and continue with support. No online payment is taken on the website.';
+  return '<section class="panel stack" aria-labelledby="pricing-title"><h2 id="pricing-title">Compare one-time IPTV passes</h2>'
+    +'<p class="muted">Prices are in EUR. Each pass shows its duration and simultaneous stream limit. Passes do not renew automatically.</p>'
+    +(plans.length?'<div class="plan-grid" aria-label="Available passes">'+staticPlans(plans)+'</div>':'')
+    +'<p class="muted">'+invoice+'</p><p class="muted">'+trialCopy(settings)+'</p>'
+    +'<div class="portal-links"><a class="button button-outline" href="/billing">Read the billing guide</a>'
+    +'<a class="button button-outline" href="/trial">View trial details</a>'
+    +'<a class="button button-outline" href="/devices">Check your device</a></div></section>';
 }
 function reviewCards(reviews) {
   if (!reviews.length) return '<p class="review-empty" data-t="reviewsEmpty">No reviews have been published yet.</p>';
@@ -74,9 +103,32 @@ const guides={
     ['Windows and macOS','Use the desktop player and connection type from your account. Keep setup credentials and source links private.','/account','Get setup details','desktop'],
     ['Troubleshoot playback','Test one device at a time, check the network and tell support your device model and the error, without sharing passwords.','/contact','Contact support','troubleshooting'],
   ],
+  '/streaming-checklist':[
+    ['Confirm the device','Check the exact model, operating system and app-store region before choosing a player.','/devices','Check compatibility'],
+    ['Confirm availability','Ask support about the channels or programming you need. Availability can vary by country and pass.','/regions','Check listed countries'],
+    ['Try a compatible player','Request a free trial to test playback on your device before buying a pass.','/trial','View trial details'],
+  ],
+  '/how-it-works':[
+    ['Compare passes','Choose a duration and number of simultaneous streams. Paid passes do not renew automatically.','/plans','Compare passes'],
+    ['Request an invoice','Sign in to prepare an invoice request and continue with support. The site does not take online payment.','/checkout','Prepare an invoice request'],
+    ['Activate and set up','After support records payment and activates the pass, follow the device instructions in your account.','/help','Find setup steps'],
+  ],
+  '/about':[
+    ['The storefront',summary,'/how-it-works','How it works'],
+    ['Compatibility and coverage','Check your exact device and region with support before buying a pass for specific programming.','/devices','Check devices'],
+  ],
+  '/contact':[
+    ['Live Chat','Ask about plans, activation, billing or a device. For an existing order, include its reference but never share a password or verification code.','/?chat=1','Open Live Chat'],
+    ['Device support','Tell support your device model, operating system, country and the error you see.','/help','Browse setup guides'],
+    ['Billing and refunds','Use the order reference and purchase date to help support locate your invoice or payment.','/refunds','Read the refund policy'],
+  ],
+  '/regions':[
+    ['Check availability','Even in a listed country, programming and device support can vary. Ask about the exact content and device before buying.','/contact','Ask support'],
+    ['Programming categories','Live sport, films and series, international TV, documentaries and culture are example categories, not guaranteed channels.','/plans','Compare passes'],
+  ],
 };
 
-function guideSections(route,settings) {
+function guideEntries(route,settings) {
   const entries=route==='/trial' && settings.trialEnabled===false?[
     ['Check an existing trial',trialPaused,'/account','Open My Account'],
     ['Need help?','Contact support if you have a question about an existing trial.','/contact','Contact support'],
@@ -90,9 +142,14 @@ function guideSections(route,settings) {
     return entry;
   });
   const deviceNote=['/devices','/help'].includes(route) && settings.storefront?.deviceNote;
-  return (deviceNote?'<p class="notice">'+escapeMarkup(deviceNote)+'</p>':'')+(entries?'<div class="details-grid">'
-    +entries.map(([heading,copy,path,label,id])=>{
-      const platformNote=deviceGuideNote(settings.storefront,route==='/devices'?path.split('#')[1]:id);
+  return {deviceNote,entries:(entries || []).map(([heading,copy,path,label,id])=>
+    [heading,copy,path,label,id,deviceGuideNote(settings.storefront,route==='/devices'?path.split('#')[1]:id)])};
+}
+
+function guideSections(route,settings) {
+  const {deviceNote,entries}=guideEntries(route,settings);
+  return (deviceNote?'<p class="notice">'+escapeMarkup(deviceNote)+'</p>':'')+(entries.length?'<div class="details-grid">'
+    +entries.map(([heading,copy,path,label,id,platformNote])=>{
       return '<section class="panel detail-tile"'+(id?' id="'+id+'"':'')+'><h2>'+escapeMarkup(heading)
         +'</h2><p class="muted">'+escapeMarkup(copy)+'</p>'+(platformNote?'<p class="notice">'+escapeMarkup(platformNote)+'</p>':'')
         +'<a class="checkout-return" href="'+path+'">'+escapeMarkup(label)+'</a></section>';
@@ -100,10 +157,10 @@ function guideSections(route,settings) {
     +'</div>':'');
 }
 
-function policyPage(route,pages,title,description) {
+function policyPage(route,title,description) {
   const [label,sections]=policies[route];
   const links=Object.entries(policies).map(([path,[key]])=>'<a class="button button-small button-outline" href="'+path+'"'
-    +(path===route?' aria-current="page"':'')+' data-t="'+key+'">'+escapeMarkup(pages.get(path)[0])+'</a>').join('');
+    +(path===route?' aria-current="page"':'')+' data-t="'+key+'">'+escapeMarkup(publicPages.get(path)[0])+'</a>').join('');
   const actions=route==='/privacy'
     ? '<div class="portal-links"><a class="button" href="/contact" data-t="contactPage">Contact support</a>'
       +'<a class="button button-outline" href="https://myaccount.google.com/connections" lang="en">Google Account connections</a></div>'
@@ -114,24 +171,36 @@ function policyPage(route,pages,title,description) {
       +paragraphs.map(copy=>'<p class="muted">'+escapeMarkup(copy)+'</p>').join('')+'</section>').join('')+actions+'</div></div>';
 }
 
-export function discoveryResponse(route,base,pages) {
+export function discoveryResponse(route,base,revisions,identityLastmod) {
   const plain = 'text/plain; charset=utf-8';
   if (route === '/robots.txt') {
     return { type:plain, body:'User-agent: *\nDisallow: /api/\nContent-Signal: search=yes\n\nSitemap: '+absolute('/sitemap.xml',base)+'\n' };
   }
   if (route === '/sitemap.xml') {
-    const urls=['/',...pages.keys()].map(path=>'<url><loc>'+escapeMarkup(absolute(path,base))+'</loc></url>');
+    const urls=['/',...publicPages.keys()].map(path=>'<url><loc>'+escapeMarkup(absolute(path,base))+'</loc><lastmod>'
+      +publicLastmod(path,revisions,identityLastmod)+'</lastmod></url>');
     return { type:'application/xml; charset=utf-8',
       body:'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.join('\n')+'\n</urlset>\n' };
   }
   if (route === '/llms.txt') {
-    const links=[...pages].map(([path,[title,description]])=>'- ['+title+']('+absolute(path,base)+'): '+description);
+    const links=[...publicPages].map(([path,[title,description]])=>'- ['+title+']('+absolute(path,base)+'): '+description);
     return { type:plain, body:'# '+brand+'\n\n> '+summary+'\n\n## Public pages\n\n'+links.join('\n')+'\n' };
   }
   return null;
 }
 
-export function renderPublicHtml(html,route,base,pages,{plans=[],settings={},reviews=[]}={}) {
+function publicBusinessHtml(settings,identity) {
+  const phone=supportTelephone(settings);
+  return '<section class="panel stack public-business" data-public-business lang="en"><h2>Business information</h2>'
+    +'<p>'+((identity.address.streetAddress || identity.address.addressLocality)?'Business address: ':'Business country: ')
+    +escapeMarkup(publicAddressLine(identity))+'</p>'
+    +(phone?'<p>WhatsApp support: <a href="https://wa.me/'+phone.slice(1)+'">'+phone+'</a></p>':'')
+    +(identity.sameAs.length?'<h3>Official profiles</h3><ul>'
+      +identity.sameAs.map(url=>'<li><a href="'+escapeMarkup(url)+'">'+escapeMarkup(new URL(url).hostname)+'</a></li>').join('')+'</ul>':'')
+    +'</section>';
+}
+
+export function renderPublicHtml(html,route,base,identity,{plans=[],settings={},reviews=[]}={}) {
   const canonical=escapeMarkup(absolute(route,base));
   const links='\n  <link rel="canonical" href="'+canonical+'">\n  <meta property="og:url" content="'+canonical+'">\n';
   if (route === '/') {
@@ -139,9 +208,14 @@ export function renderPublicHtml(html,route,base,pages,{plans=[],settings={},rev
     const organization=url+'#organization';
     const contact={ '@type':'ContactPoint',contactType:'customer support',url:absolute('/contact',base) };
     if (settings.supportEmail) contact.email=settings.supportEmail;
-    if (settings.whatsappEnabled && settings.whatsappNumber) contact.telephone='+'+settings.whatsappNumber;
+    const telephone=supportTelephone(settings);
+    if (telephone) contact.telephone=telephone;
+    const business={ '@type':'Organization','@id':organization,name:brand,url,description:summary,logo:absolute('/favicon.png',base),
+      address:identity.address,contactPoint:contact };
+    if (telephone) business.telephone=telephone;
+    if (identity.sameAs.length) business.sameAs=identity.sameAs;
     const graph=[
-      { '@type':'Organization','@id':organization,name:brand,url,description:summary,logo:absolute('/favicon.png',base),contactPoint:contact },
+      business,
       { '@type':'WebSite','@id':url+'#website',name:brand,url,description:summary,publisher:{'@id':organization} },
     ];
     if (plans.length) graph.push({ '@type':'Service',name:'StreamHarbor TV IPTV passes',provider:{'@id':organization},
@@ -158,15 +232,75 @@ export function renderPublicHtml(html,route,base,pages,{plans=[],settings={},rev
       .replace('data-trial-fallback hidden','data-trial-fallback');
     return plans.length ? enhanced.replace('<p class="notice" data-t="loading">Loading plans…</p>',()=>staticPlans(plans)) : enhanced;
   }
-  const [title,defaultDescription]=pages.get(route).map(escapeMarkup);
-  const description=route==='/trial' && settings.trialEnabled===false?escapeMarkup(trialPaused):defaultDescription;
+  const [rawTitle,defaultDescription]=publicPages.get(route);
+  const title=escapeMarkup(rawTitle);
+  const description=escapeMarkup(route==='/trial' && settings.trialEnabled===false?trialPaused:defaultDescription);
   return html
     .replace('<title>StreamHarbor TV — Account</title>',()=>'<title>'+title+' · '+brand+'</title>')
     .replace('<meta name="robots" content="noindex">',()=>'<meta name="description" content="'+description+'">')
     .replace('</head>',()=>links+'</head>')
     .replace('<p class="notice" role="status">Loading your workspace…</p>',()=>Object.hasOwn(policies,route)
-      ? policyPage(route,pages,title,description)
+      ? policyPage(route,title,description)
       : '<section class="portal-top" data-public-summary><p class="eyebrow">STREAMHARBOR TV</p><h1>'+title+'</h1><p>'+description+'</p></section>'
-        +(route === '/plans' && plans.length ? '<section class="plan-grid" aria-label="Available passes">'+staticPlans(plans)+'</section>' : '')
-        +guideSections(route,settings));
+        +(route==='/plans'?pricingContent(plans,settings):'')
+        +(route==='/regions' && regionList(settings)?'<p class="notice">Listed countries: '+escapeMarkup(regionList(settings))+'</p>':'')
+        +guideSections(route,settings)+(route==='/contact'?publicBusinessHtml(settings,identity):''));
+}
+
+const md = value => value.replace(/\s+/g,' ').trim().replace(/[\\`*_[\]<>|]/g,'\\$&');
+const mdLink = (url,label) => '['+md(label)+'](<'+url+'>)';
+const trialCopy=settings=>settings.trialEnabled===false?trialPaused
+  :'The free trial lasts '+(settings.trialHours || 72)+' hours from approval. One request per account; no credit card required.';
+
+function markdownContacts(lines,base,settings,identity) {
+  const phone=supportTelephone(settings);
+  lines.push('## Contact and business details','','- Business address: '+md(publicAddressLine(identity)),
+    '- '+mdLink(absolute('/?chat=1',base),'Live Chat'));
+  if (phone) lines.push('- '+mdLink('https://wa.me/'+phone.slice(1),'WhatsApp support: '+phone));
+  if (settings.supportEmail) lines.push('- '+mdLink('mailto:'+settings.supportEmail,settings.supportEmail));
+  for (const url of identity.sameAs) lines.push('- Official profile: '+mdLink(url,new URL(url).hostname));
+  lines.push('');
+}
+
+export function renderPublicMarkdown(route,base,identity,{plans=[],settings={}}={}) {
+  const home=route==='/';
+  const [title,description]=home?[brand,summary]:publicPages.get(route);
+  const lines=['# '+md(title),'',md(route==='/trial' && settings.trialEnabled===false?trialPaused:description),'',
+    'Canonical URL: '+absolute(route,base),''];
+  const link=(path,label)=>mdLink(absolute(path,base),label);
+  if (home && settings.storefront) {
+    const {heroLine1,heroLine2,heroIntro,experienceTitle,experienceIntro}=settings.storefront;
+    const banner=[heroLine1,heroLine2,heroIntro].filter(Boolean);
+    if (banner.length) lines.push('## Storefront update','',...banner.map(value=>'- '+md(value)),'');
+    if (experienceTitle || experienceIntro) lines.push('## '+md(experienceTitle || 'The StreamHarbor experience'),'',md(experienceIntro || ''),'');
+  }
+  if (home || route==='/plans') {
+    lines.push('## Passes and pricing','',...plans.map(plan=>'- '+md(plan.name)+': '+plan.months+' month'+(plan.months===1?'':'s')
+      +', EUR '+euros(plan)+', '+plan.connections+' simultaneous stream'+(plan.connections===1?'':'s')+'.'));
+    if (!plans.length) lines.push('No passes are currently listed.');
+    lines.push('','Prices are in EUR. Passes are one-time purchases and do not renew automatically.',
+      settings.invoiceEnabled===false?invoicesPaused:'Prepare an invoice request and continue with support. No online payment is taken on the site.',
+      '',link('/billing','How billing works'),'','## Free trial','',trialCopy(settings),'',link('/trial','View trial details'),'');
+  }
+  if (route==='/regions' && settings.regions?.length) {
+    lines.push('## Listed countries','',regionList(settings),'');
+  }
+  const {deviceNote,entries}=guideEntries(route,settings);
+  if (deviceNote) lines.push('Device note: '+md(deviceNote),'');
+  for (const [heading,copy,path,label,,platformNote] of entries) {
+    lines.push('## '+md(heading),'',md(copy),'');
+    if (platformNote) lines.push('Device note: '+md(platformNote),'');
+    lines.push(link(path,label),'');
+  }
+  if (Object.hasOwn(policies,route)) {
+    for (const [heading,...paragraphs] of policies[route][1]) {
+      lines.push('## '+md(heading),'',...paragraphs.flatMap(copy=>[md(copy),'']));
+    }
+    lines.push(link('/contact','Contact support'),'');
+  }
+  if (home || route==='/contact') markdownContacts(lines,base,settings,identity);
+  if (home) {
+    lines.push('## Public pages','',...[...publicPages].map(([path,[title,desc]])=>'- '+link(path,title)+': '+md(desc)),'');
+  }
+  return lines.join('\n');
 }

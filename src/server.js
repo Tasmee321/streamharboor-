@@ -10,7 +10,10 @@ import { createAdminData } from './admin-data.js';
 import { agentRequestText, agentSupport, answerSupport, supportTopicAnswer, supportTopicQuestion } from './support.js';
 import { createChat } from './chat.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
-import { discoveryResponse, renderPublicHtml } from './discovery.js';
+import { acceptsMarkdown, discoveryResponse, markdownType, renderPublicHtml, renderPublicMarkdown } from './discovery.js';
+import { isPublicPage, publicPages } from './public-pages.js';
+import { publicIdentity } from './public-identity.js';
+import { createPublicMcp, mcpPath } from './public-mcp.js';
 import { createEmailAuth } from './email-auth.js';
 import { createReviews } from './reviews.js';
 import { normalizeStorefront } from '../public/storefront-content.js';
@@ -38,29 +41,14 @@ function parseRegionCodes(value) {
   const codes=[...new Set(value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean))];
   return codes.length && codes.length<=regionLimit && codes.every(code=>countryCodes.has(code))?codes:null;
 }
-const publicPages = new Map([
-  ['/billing',['Invoice and billing guide','Compare passes and learn how invoicing, offline payment and activation work. No online payment is taken.']],
-  ['/streaming-checklist',['Streaming checklist','Check your device, region and setup before requesting a StreamHarbor TV pass.']],
-  ['/plans',['IPTV passes and pricing','Compare StreamHarbor TV pass durations, estimated local prices and simultaneous stream limits.']],
-  ['/devices',['Devices and compatibility','Find setup steps and compatibility checks for Smart TVs, Fire TV, phones, tablets and computers.']],
-  ['/faq',['Frequently asked questions','Search answers about StreamHarbor TV activation, passes, playback, trials and refunds.']],
-  ['/how-it-works',['How StreamHarbor TV works','See how to select a pass, check out, activate and set up your device.']],
-  ['/about',['About StreamHarbor TV','Learn about the StreamHarbor TV storefront, account and support.']],
-  ['/contact',['Contact support','Find the right way to get help with device compatibility, activation and billing.']],
-  ['/regions',['Countries and lineup','Explore programming categories and choose a country to check availability.']],
-  ['/trial',['Free trial','Try StreamHarbor TV on a compatible device before requesting a paid pass. No card is required.']],
-  ['/help',['Device setup guides','Find step-by-step setup and troubleshooting for your device.']],
-  ['/terms',['Terms of service','Read the terms for StreamHarbor TV passes, trial access and billing.']],
-  ['/privacy',['Privacy policy','See what information StreamHarbor TV collects, how we handle Google Sign-In data, and how to request access, corrections or deletion.']],
-  ['/refunds',['Refund policy','Learn how to request a review of your StreamHarbor TV order.']],
-]);
+const publicCatalogPages=new Set(['/','/plans','/devices','/help','/trial','/faq','/billing','/contact','/how-it-works','/streaming-checklist','/regions']);
 const staticFiles = new Map([
   ['/','index.html'], ['/account','portal.html'], ['/tv/admin','portal.html'], ['/checkout','portal.html'],
   ...[...publicPages.keys()].map(route=>[route,'portal.html']),
   ['/styles.css','styles.css'], ['/cinema.css','cinema.css'], ['/app.js','app.js'], ['/portal.js','portal.js'], ['/i18n.js','i18n.js'],
   ['/site-pages.js','site-pages.js'], ['/auth.js','auth.js'], ['/whatsapp.js','whatsapp.js'], ['/store-menu.js','store-menu.js'],
   ['/storefront-content.js','storefront-content.js'], ['/payment-receipt.js','payment-receipt.js'],
-  ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'], ['/favicon.png','favicon.png'],
+  ['/cart','portal.html'], ['/order-confirmation','portal.html'], ['/google.svg','google.svg'], ['/favicon.png','favicon.png'], ['/favicon.ico','favicon.ico'],
   ['/media/hero.webp','media/hero.webp'], ['/media/sports.webp','media/sports.webp'],
   ['/media/films.webp','media/films.webp'], ['/media/world.webp','media/world.webp'], ['/mark.svg','mark.svg'],
   ['/media/display.woff2','media/display.woff2'], ['/media/body.woff2','media/body.woff2'],
@@ -90,7 +78,7 @@ for(const name of ['arena-hero','arena-mobile']) {
   staticFiles.set('/'+file,file);
 }
 const mime = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
-  webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' };
+  webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', ico: 'image/vnd.microsoft.icon', woff2: 'font/woff2' };
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -131,6 +119,7 @@ async function requestBody(req, raw = false) {
 
 export async function createApp({ env = process.env, path, workers = true, stripeClient, googleFetch = fetch, mailClient } = {}) {
   const base = deploymentOrigin(env);
+  const businessIdentity = publicIdentity(env,base);
   const local = !isProduction(env) && loopback(base.hostname);
   const secure = base.protocol === 'https:';
   const defaultRegions=[...new Set((env.REGIONS || defaultRegionList).split(',').map(value=>value.trim().toUpperCase()).filter(value=>/^[A-Z]{2}$/.test(value)))].slice(0,regionLimit);
@@ -198,6 +187,20 @@ export async function createApp({ env = process.env, path, workers = true, strip
     });
     const [data,list]=await Promise.all([entry.data,entry.reviews]);
     return data?{...data,reviews:list}:undefined;
+  }
+  async function readPublicMarkdown(route) {
+    const data=publicCatalogPages.has(route)?await publicCatalog():{};
+    return data?renderPublicMarkdown(route,base,businessIdentity,data):undefined;
+  }
+  const publicMcp=createPublicMcp(base,readPublicMarkdown);
+  async function publicRevisions() {
+    try {
+      const rows=await db.prepare('SELECT topic,updated_at FROM public_content_revisions').all();
+      return new Map(rows.map(({topic,updated_at})=>[topic,updated_at]));
+    } catch(error) {
+      console.error('Public revisions:',error.code || error.name);
+      return new Map();
+    }
   }
   try {
     if (env.OWNER_EMAIL || env.OWNER_PASSWORD) {
@@ -322,28 +325,64 @@ export async function createApp({ env = process.env, path, workers = true, strip
         res.end();
         return;
       }
-      const discovery = read && discoveryResponse(route,base,publicPages);
+      const mcpDocument=publicMcp.document(route);
+      if (mcpDocument && (read || req.method==='OPTIONS')) {
+        res.setHeader('Access-Control-Allow-Origin','*');
+        res.setHeader('Access-Control-Allow-Methods','GET, HEAD, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers','Accept, Content-Type');
+        if (!read) {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        res.writeHead(200,{'Content-Type':mcpDocument.type,'Content-Length':Buffer.byteLength(mcpDocument.body),
+          'Cache-Control':'public,max-age=3600'});
+        res.end(get?mcpDocument.body:undefined);
+        return;
+      }
+      if (route===mcpPath) {
+        requireOk(req.headers.origin===undefined || req.headers.origin===base.origin,403,'Invalid request origin.');
+        if (!post) {
+          res.setHeader('Allow','POST');
+          throw new HttpError(405,'This MCP endpoint accepts POST requests.');
+        }
+        limit(req,'public-mcp',120);
+        res.setHeader('Cache-Control','no-store');
+        await publicMcp.handle(req,res,await requestBody(req));
+        return;
+      }
+      const discovery = read && discoveryResponse(route,base,route==='/sitemap.xml'?await publicRevisions():undefined,businessIdentity.lastmod);
       if (discovery) {
         res.writeHead(200, { 'Content-Type': discovery.type, 'Content-Length': Buffer.byteLength(discovery.body),
-          'Cache-Control': 'public,max-age=3600' });
+          'Cache-Control': route==='/sitemap.xml'?'public,max-age=300':'public,max-age=3600' });
         res.end(get ? discovery.body : undefined);
         return;
+      }
+      if (read && isPublicPage(route)) {
+        res.setHeader('Vary','Accept');
+        if (route === '/') res.setHeader('Link','<'+new URL('/llms.txt',base).href+'>; rel="alternate"; type="text/plain"');
+        if (acceptsMarkdown(req.headers.accept)) {
+          const markdown=await readPublicMarkdown(route);
+          requireOk(markdown!==undefined,503,'Public store information is temporarily unavailable.');
+          res.writeHead(200,{'Content-Type':markdownType,'Content-Length':Buffer.byteLength(markdown),'Cache-Control':'no-cache'});
+          res.end(get?markdown:undefined);
+          return;
+        }
       }
       if (read && staticFiles.has(route)) {
         const file = staticFiles.get(route);
         try {
           const [fileBytes,catalogData]=await Promise.all([
             !local && builtAssets.has(file)?builtAssets.get(file):readFile(new URL(file,publicRoot)),
-            ['/', '/plans','/devices','/help','/trial','/faq','/billing'].includes(route)?publicCatalog(route==='/'):undefined,
+            publicCatalogPages.has(route)?publicCatalog(route==='/'):undefined,
           ]);
-          const html=route === '/' || publicPages.has(route)
-            ? renderPublicHtml(fileBytes.toString('utf8'),route,base,publicPages,catalogData)
+          const html=isPublicPage(route)
+            ? renderPublicHtml(fileBytes.toString('utf8'),route,base,businessIdentity,catalogData)
             : file.endsWith('.html')?fileBytes.toString('utf8'):null;
           const bytes=html===null?fileBytes:Buffer.from(local?html:versionAssets(html));
-          if (route === '/') res.setHeader('Link','<'+new URL('/llms.txt',base).href+'>; rel="alternate"; type="text/plain"');
           const type = file.split('.').at(-1);
           const cache = route.startsWith(uiPrefix+'/') || /-v[12]\.webp$/.test(file) ? 'public,max-age=31536000,immutable'
-            : ['webp','woff2','png'].includes(type) ? 'public,max-age=86400' : 'no-cache';
+            : ['webp','woff2','png','ico'].includes(type) ? 'public,max-age=86400' : 'no-cache';
           res.writeHead(200, { 'Content-Type': mime[type], 'Content-Length': bytes.length,
             'Cache-Control': cache });
           res.end(req.method === 'HEAD' ? undefined : bytes);

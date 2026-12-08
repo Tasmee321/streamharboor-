@@ -53,6 +53,20 @@ On a fresh database, copy `.env.example` to `.env`, set `OWNER_EMAIL` and a stro
 
 `npm.cmd run check` checks JavaScript syntax. `npm.cmd test` exercises registration, order price integrity, admin permissions, guest chat, activation, refunds, and the email outbox against in-memory SQLite.
 
+## Search and agent discovery
+
+- Public pages retain their server-rendered content when the browser cannot load the storefront API. Private account, checkout, and admin pages stay out of the sitemap and Markdown output.
+- `/sitemap.xml` records dates for public copy and structured data in `src/public-pages.js`. Update the affected route date when publishing a significant source edit. Database triggers record updates to public plans, published reviews, and storefront settings without bumping dates for requests or restarts.
+- `/llms.txt` lists the public pages. Request any listed page with `Accept: text/markdown` for an English Markdown representation of the same public information:
+
+```powershell
+curl.exe -fsS -H "Accept: text/markdown" https://streamharbortv.com/plans
+curl.exe -fsS https://streamharbortv.com/.well-known/mcp/server-card.json
+```
+
+- The public MCP connection URL is `https://streamharbortv.com/mcp` (stateless Streamable HTTP). It lists and reads allowlisted public documents only. The requested well-known card is a compatibility document; the current Server Card is at `/mcp/server-card` and linked by `/.well-known/ai-catalog.json`. It is separate from the Hostinger editor connector.
+- Search indexing and favicon refresh are controlled by Google. Use [URL Inspection](https://search.google.com/search-console) to run a live test on the homepage and affected public URLs before requesting indexing.
+
 ## Brand
 
 - Brand: **StreamHarbor TV**. Search-friendly suggestion, not a domain or trademark availability claim.
