@@ -1,14 +1,16 @@
 import { queueMail } from './services.js';
 
 // Owner inbox alerts. Chat is the only inbound channel visitors can write to,
-// so every queued alert is keyed per conversation and per 10-minute window:
-// the mail budget (SMTP_DAILY_LIMIT, 90 by default) stays safe under a flood.
+// so every alert is keyed per conversation and per UTC day: a visitor who
+// sends thirty messages gets exactly one email, and a returning conversation
+// gets a fresh one tomorrow. Keeps SMTP_DAILY_LIMIT (90 by default) safe.
 const brand='StreamHarbor TV';
-const alertWindow=10*60*1000;
 const recipientLife=5*60*1000;
 const addressPattern=/^[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 // Control characters would break the plain-text body and the HTML template.
 const unsafe=/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+// UTC day, not local: server timezone changes must not open a second slot.
+const alertDay=()=>new Date().toISOString().slice(0,10);
 
 export function createOwnerAlerts(db,base,env={}) {
   const inbox=new URL('/tv/admin',base).href;
@@ -36,8 +38,7 @@ export function createOwnerAlerts(db,base,env={}) {
     async chat({subject,sender,email,text,handoff=false}) {
       const to=await recipient();
       if(!to) return {queued:false,reason:'no-recipient'};
-      const slot=Math.floor(Date.now()/alertWindow);
-      const key='chat-alert:'+clean(subject,80)+':'+slot;
+      const key='chat-alert:'+clean(subject,80)+':'+alertDay();
       const who=clean(sender,60)||'Guest';
       const lines=[
         handoff?'A visitor asked to speak to a human agent.':'A visitor sent a new chat message.',

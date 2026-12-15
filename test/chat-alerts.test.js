@@ -31,20 +31,25 @@ test('owner inbox falls back from OWNER_EMAIL to the saved support address',asyn
     {queued:false,reason:'no-recipient'});
 });
 
-test('chat alerts queue once per conversation per ten minutes and keep the inbox link',async context=>{
+test('chat alerts queue once per conversation per day and keep the inbox link',async context=>{
   const {alerts,mail}=await setup(context,{OWNER_EMAIL:'owner@example.test'});
-  const start=Date.now();
+  const start=Date.UTC(2026,0,15,12);
   context.mock.timers.enable({apis:['Date'],now:start});
   const send=(text,handoff=false)=>alerts.chat({subject:'user:u1',sender:'Tasmee',email:'buyer@example.test',text,handoff});
   assert.equal((await send('First question')).queued,true);
   assert.equal((await send('Second question')).reason,'throttled');
   const rows=await mail();
   assert.equal(rows.length,1);
-  assert.equal(rows[0].message_key,'chat-alert:user:u1:'+Math.floor(start/600000));
+  assert.equal(rows[0].message_key,'chat-alert:user:u1:'+new Date(start).toISOString().slice(0,10));
   assert.match(rows[0].body,/From: Tasmee <buyer@example\.test>/);
   assert.match(rows[0].body,/First question/);
   assert.match(rows[0].body,new RegExp(base.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'/tv/admin'));
-  context.mock.timers.tick(600000);
+  // Half an hour of repeated messages stays one mail, handoff included.
+  context.mock.timers.tick(30*60*1000);
+  assert.equal((await send('Still here?',true)).reason,'throttled');
+  assert.equal((await mail()).length,1);
+  // A new UTC day opens a new slot for the same conversation.
+  context.mock.timers.tick(24*60*60*1000);
   assert.equal((await send('Later',true)).queued,true);
   const subjects=(await mail()).map(row=>row.subject);
   assert.deepEqual(subjects,['StreamHarbor TV: New chat message from Tasmee','StreamHarbor TV: Chat handoff requested']);
