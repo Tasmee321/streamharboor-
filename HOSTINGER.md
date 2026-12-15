@@ -33,6 +33,10 @@ Keep a recoverable copy in a password manager. Do not commit it, send it in chat
 
 ## Optional integrations
 
+### Owner alerts for live chat
+
+Every visitor message, and every request for a human agent, queues one alert email to the owner. The address used, in order, is `OWNER_EMAIL`, then **Admin → Settings → Support email**, then the first owner account in the database. Alerts use the same `SMTP_URL` mailbox as customer mail, so nothing extra is required. One alert is queued per conversation per 10 minutes to stay well inside `SMTP_DAILY_LIMIT`; the button in the email opens `/tv/admin`. Quick-answer topic taps do not send alerts. To switch alerts off, clear `OWNER_EMAIL` and leave the support email empty, or point `OWNER_EMAIL` at a mailbox you monitor.
+
 - **Google:** Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Register `https://streamharbortv.com/api/oauth/google/callback` under **Authorized redirect URIs** in Google Auth Platform.
 - **Hostinger Email:** Use `SMTP_URL` and `MAIL_FROM` for authenticated SMTP. For the free Hostinger mailbox, use `SMTP_DAILY_LIMIT=90` to leave room under the mailbox limit of 100 messages per rolling 24 hours. OTPs and queued service emails share the application budget.
 - **Legacy Stripe:** New online checkout is disabled. If you have past Stripe orders, retain the existing credentials and webhook to finish in-flight payments or handle old refunds. New orders use offline invoice requests.

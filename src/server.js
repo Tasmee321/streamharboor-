@@ -9,6 +9,7 @@ import { createNotifications, notificationEvents } from './notifications.js';
 import { createAdminData } from './admin-data.js';
 import { agentRequestText, agentSupport, answerSupport, supportTopicAnswer, supportTopicQuestion } from './support.js';
 import { createChat } from './chat.js';
+import { createOwnerAlerts } from './alerts.js';
 import { deploymentOrigin, deploymentDatabase, isProduction, loopback } from './deployment.js';
 import { acceptsMarkdown, discoveryResponse, markdownType, renderPublicHtml, renderPublicMarkdown } from './discovery.js';
 import { isPublicPage, publicPages } from './public-pages.js';
@@ -139,6 +140,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
   const budget=createMailBudget(db,dailyLimit);
   const reviews=createReviews(db);
   const chat=createChat(db);
+  const alerts=createOwnerAlerts(db,base,env);
   const notifications=createNotifications(db,base,requireOk);
   const customerOps=createCustomerOperations({db,base,requireOk,storeSettings,key:env.ACCESS_DETAILS_KEY});
   const adminData=createAdminData({db,chat,storeSettings,budget,smtp,notifications,notificationEvents,
@@ -720,11 +722,17 @@ export async function createApp({ env = process.env, path, workers = true, strip
             const message=action==='agent'?agentRequestText(language):selected?supportTopicQuestion(topic,language):field(rawMessage,1000);
             if(selected) requireOk(message,400,'Choose an available support topic.');
             requireOk(message && message.length<=1000,400,'Write a message of 1–1000 characters.');
+            // Only typed messages and handoff requests reach the owner inbox.
+            // Quick-answer topic taps are auto-resolved and would only add noise.
+            let alert=null;
             await transaction(db,async()=>{
               if(action==='message') await chat.setTyping(identity,'visitor',false);
               if(await chat.existingHandoff(identity)) {
                 requireOk(!selected,409,'A support agent has been requested. Quick Answers are paused for this conversation.');
-                if(action==='message') await chat.addVisitor(identity,message,user?.name || 'Guest');
+                if(action==='message') {
+                  await chat.addVisitor(identity,message,user?.name || 'Guest');
+                  alert={text:message,handoff:false};
+                }
                 return;
               }
               const settings=action==='agent'?null:await storeSettings();
@@ -737,8 +745,15 @@ export async function createApp({ env = process.env, path, workers = true, strip
               if(answer.topic==='handoff') {
                 await chat.startHandoff(identity);
                 await chat.queue(identity,source,answer);
-              } else if(settings?.autoAnswers) await chat.queue(identity,source,answer);
+                alert={text:message,handoff:true};
+              } else {
+                if(settings?.autoAnswers) await chat.queue(identity,source,answer);
+                if(!selected && action==='message') alert=alert || {text:message,handoff:false};
+              }
             });
+            if(alert) await alerts.chat({subject:identity.subject,sender:user?.name || 'Guest',
+              email:user?.email || '',text:alert.text,handoff:alert.handoff})
+              .catch(error=>console.error('Chat alert:',error.code || error.name));
           }
         }
         return json(res,await chat.view(identity));

@@ -22,6 +22,7 @@ const queuedCopies={
   'trial-start':['Free trial','Your trial has started','View your trial'],
   'trial-declined':['Trial update','Your trial request was not approved','View your trial'],
   'trial-end':['Trial update','Your trial has ended','Explore available passes'],
+  'chat-alert':['Live chat','New message from a customer','Open the admin inbox'],
 };
 const planTypes=new Set(['expiry','pass-ended','trial-end']);
 function layout({base,tag,title,preview,body,footer}) {
@@ -53,7 +54,7 @@ export function otpMail({base,purpose,code,minutes}) {
   return {subject,text,html:layout({base,tag,title,preview:description,body,footer})};
 }
 export function customerMailAction(base,type,text) {
-  const path=planTypes.has(type)?'/plans':type.startsWith('trial-')?'/trial':'/account';
+  const path=planTypes.has(type)?'/plans':type.startsWith('trial-')?'/trial':type==='chat-alert'?'/tv/admin':'/account';
   const fallback=new URL(path,base);
   const allowedPath=type==='receipt'?'/order-confirmation':path;
   return text.split('\n').map(line=>{

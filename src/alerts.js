@@ -1,0 +1,55 @@
+import { queueMail } from './services.js';
+
+// Owner inbox alerts. Chat is the only inbound channel visitors can write to,
+// so every queued alert is keyed per conversation and per 10-minute window:
+// the mail budget (SMTP_DAILY_LIMIT, 90 by default) stays safe under a flood.
+const brand='StreamHarbor TV';
+const alertWindow=10*60*1000;
+const recipientLife=5*60*1000;
+const addressPattern=/^[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+// Control characters would break the plain-text body and the HTML template.
+const unsafe=/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
+export function createOwnerAlerts(db,base,env={}) {
+  const inbox=new URL('/tv/admin',base).href;
+  const readSupport=db.prepare("SELECT value FROM store_settings WHERE key='supportEmail'");
+  const readOwner=db.prepare("SELECT email FROM users WHERE role='owner' ORDER BY created_at LIMIT 1");
+  let cache={value:'',at:0};
+  const clean=(value,max)=>String(value??'').replace(unsafe,' ').replace(/\s+/g,' ').trim().slice(0,max);
+
+  async function recipient() {
+    if(Date.now()-cache.at<recipientLife) return cache.value;
+    let value=clean(env.OWNER_EMAIL,254).toLowerCase();
+    if(!addressPattern.test(value)) {
+      try { value=clean((await readSupport.get())?.value,254).toLowerCase(); } catch { value=''; }
+    }
+    if(!addressPattern.test(value)) {
+      try { value=clean((await readOwner.get())?.email,254).toLowerCase(); } catch { value=''; }
+    }
+    cache={value:addressPattern.test(value)?value:'',at:Date.now()};
+    return cache.value;
+  }
+
+  return {
+    recipient,
+    inbox,
+    async chat({subject,sender,email,text,handoff=false}) {
+      const to=await recipient();
+      if(!to) return {queued:false,reason:'no-recipient'};
+      const slot=Math.floor(Date.now()/alertWindow);
+      const key='chat-alert:'+clean(subject,80)+':'+slot;
+      const who=clean(sender,60)||'Guest';
+      const lines=[
+        handoff?'A visitor asked to speak to a human agent.':'A visitor sent a new chat message.',
+        'From: '+who+(email?' <'+clean(email,120)+'>':''),
+        '',
+        clean(text,700),
+        '',
+        'Open the admin inbox: '+inbox,
+      ];
+      const result=await queueMail(db,key,to,brand+': '+(handoff?'Chat handoff requested':'New chat message from '+who),
+        lines.join('\n'));
+      return {queued:Boolean(result.changes),reason:result.changes?'queued':'throttled'};
+    },
+  };
+}

@@ -186,7 +186,8 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   [order]=(await customer('/api/account')).body.orders;
   assert.equal(order.status,'active');
   assert.equal(order.access_url,'https://screen.example.test/setup');
-  assert.equal((await owner('/api/admin')).body.mail.length,4);
+  // Four customer mails plus the one throttled live-chat alert for this guest.
+  assert.equal((await owner('/api/admin')).body.mail.length,5);
   assert.equal((await owner('/api/admin/refund',{id:order.id})).status,400);
   assert.equal((await owner('/api/admin/refund',{id:order.id,refundedOffline:true})).status,200);
   [order]=(await customer('/api/account')).body.orders;
@@ -194,7 +195,7 @@ test('protected dashboard, guest support, invoice checkout, coupons, trials, act
   assert.equal(order.access_url,null);
   const dashboard=(await owner('/api/admin')).body;
   assert.ok(dashboard.audit.some(entry=>entry.action==='invoice.payment-recorded'));
-  assert.equal(dashboard.mail.length,5);
+  assert.equal(dashboard.mail.length,6);
   assert.equal(dashboard.users.find(user=>user.id===signedIn.id).reference,signedIn.reference);
   const reader=new DatabaseSync(path,{readOnly:true});
   try {
