@@ -65,10 +65,10 @@ h1,h2,h3,.brand,.amount{font-family:var(--heading);line-height:1.03;letter-spaci
 .top-left{top:-1px;left:-1px;border-top-width:1px;border-left-width:1px;border-radius:8px 0 0 0}.top-right{top:-1px;right:-1px;border-top-width:1px;border-right-width:1px;border-radius:0 8px 0 0}
 .bottom-left{bottom:-1px;left:-1px;border-bottom-width:1px;border-left-width:1px;border-radius:0 0 0 8px}.bottom-right{bottom:-1px;right:-1px;border-bottom-width:1px;border-right-width:1px;border-radius:0 0 8px 0}
 .hero-index{position:absolute;bottom:15px;right:17px;color:#b0becc;font:700 9px var(--heading);letter-spacing:.17em}
-.devices{display:grid;grid-template-columns:1.18fr repeat(4,1fr);justify-items:center;align-items:center;gap:10px;min-height:86px;border-bottom:1px solid var(--line);color:#b4c2d0}
+.devices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-items:center;align-items:center;column-gap:14px;row-gap:14px;min-height:86px;padding-block:18px;border-bottom:1px solid var(--line);color:#b4c2d0}
 .devices span:not(.device-label){display:inline-flex;align-items:center;gap:9px;font:700 clamp(13px,1.2vw,16px) var(--heading);white-space:nowrap}
 .devices .icon{color:#8d9fb3;width:20px;height:20px}
-.device-label{justify-self:start;font:700 10px var(--heading);letter-spacing:.13em}
+.device-label{grid-column:1/-1;justify-self:start;font:700 10px var(--heading);letter-spacing:.13em}
 .section{padding-block:74px 17px}
 .section-head{display:flex;justify-content:space-between;align-items:end;gap:24px;margin-bottom:31px}
 .section-head>p,.faq>div:first-child>p:not(.eyebrow){color:var(--muted);max-width:327px}
