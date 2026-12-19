@@ -727,11 +727,15 @@ export async function createApp({ env = process.env, path, workers = true, strip
             let alert=null;
             await transaction(db,async()=>{
               if(action==='message') await chat.setTyping(identity,'visitor',false);
-              if(await chat.existingHandoff(identity)) {
+              // A pending handoff or a fresh human reply both mean an agent is
+              // handling the thread: the assistant must stay out of the way.
+              if(await chat.existingHandoff(identity) || await chat.staffActive(identity)) {
                 requireOk(!selected,409,'A support agent has been requested. Quick Answers are paused for this conversation.');
                 if(action==='message') {
                   await chat.addVisitor(identity,message,user?.name || 'Guest');
                   alert={text:message,handoff:false};
+                } else if(action==='agent') {
+                  await chat.startHandoff(identity);
                 }
                 return;
               }
@@ -886,6 +890,7 @@ export async function createApp({ env = process.env, path, workers = true, strip
           await transaction(db,async()=>{
             if(target.user_id) await requirePresent(target.user_id);
             await db.prepare("INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,'staff',?,?)").run(target.user_id,target.guest_id,message,'StreamHarbor Support');
+            await chat.dropPendingAnswers(identity);
             await chat.finishHandoff(identity.subject);
             await chat.setTyping(identity,'staff',false);
           });

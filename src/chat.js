@@ -2,12 +2,20 @@ import { cleanSupportCopy } from './support.js';
 
 export const typingDelay = 2_000;
 const presenceLife=6_500, presenceCleanup=60_000;
+// After a human replies the assistant stays muted for this long, so it never
+// talks over an agent mid-conversation. A visitor returning later gets the
+// assistant again once the thread has been quiet for this window.
+const humanReplyWindow=30*60*1000;
 const assistant='StreamHarbor Assistant';
 
 export function createChat(db) {
   const add=db.prepare('INSERT INTO messages(user_id,guest_id,sender,body,name) VALUES (?,?,?,?,?)');
   const handoff=db.prepare('SELECT 1 AS pending FROM chat_handoffs WHERE subject=?');
   const existingHandoff=async (identity)=>Boolean(await handoff.get(identity.subject));
+  const lastStaff=db.prepare(`SELECT created_at FROM messages WHERE user_id=? AND sender='staff' AND name<>?
+    ORDER BY id DESC LIMIT 1`);
+  const lastStaffGuest=db.prepare(`SELECT created_at FROM messages WHERE guest_id=? AND sender='staff' AND name<>?
+    ORDER BY id DESC LIMIT 1`);
   const removePresence=db.prepare('DELETE FROM chat_typing WHERE subject=?');
   const prunePresence=db.prepare('DELETE FROM chat_typing WHERE expires<=?');
   const readKey=(identity,reader)=>reader==='staff'?'staff:'+identity.subject:identity.subject;
@@ -55,6 +63,21 @@ export function createChat(db) {
         .run(lastInsertRowid,source,Date.now()+typingDelay);
     },
     existingHandoff,
+    // True while an agent reply is younger than humanReplyWindow.
+    // messages.created_at is SQLite UTC text: "YYYY-MM-DD HH:MM:SS".
+    async staffActive(identity) {
+      const row=await (identity.column==='user_id'?lastStaff:lastStaffGuest).get(identity.key,assistant);
+      if(!row) return false;
+      const stamp=Date.parse(row.created_at.replace(' ','T')+'Z');
+      return Number.isFinite(stamp) && Date.now()-stamp<humanReplyWindow;
+    },
+    // Drop assistant replies that are still waiting out typingDelay: the
+    // agent answered first, so the bot's queued line must never surface.
+    dropPendingAnswers(identity) {
+      return db.prepare(`DELETE FROM messages WHERE ${identity.column}=? AND sender='staff' AND name=?
+        AND id IN (SELECT reply_id FROM assistant_reply_state WHERE available_at>?)`)
+        .run(identity.key,assistant,Date.now());
+    },
     startHandoff:identity=>db.prepare('INSERT OR IGNORE INTO chat_handoffs(subject,requested_at) VALUES (?,?)')
       .run(identity.subject,Date.now()),
     finishHandoff:subject=>db.prepare('DELETE FROM chat_handoffs WHERE subject=?').run(subject),

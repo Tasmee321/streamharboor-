@@ -64,6 +64,14 @@ test('assistant waits two seconds, records feedback, and queues one human handof
   assert.equal((await guest(chat,{message:'I have a Fire TV.'})).nextReplyIn,null);
   assert.equal((await owner('/api/admin/chat?thread='+thread.id,{message:'How can I help?'})).status,200);
   assert.equal((await guest(chat)).handoffPending,false);
+  // A human is now handling the thread: the assistant stays quiet.
+  const live=await guest(chat,{message:'Does this work on Android?'});
+  assert.equal(live.nextReplyIn,null);
+  t.mock.timers.tick(2000);
+  assert.equal((await guest(chat)).messages.at(-1).sender,'visitor');
+  assert.equal((await guest(chat,{action:'topic',topic:'trial'})).status,409);
+  // Once the thread has been idle past the human reply window, the assistant returns.
+  t.mock.timers.tick(30*60*1000+5000);
   await guest(chat,{message:'Does this work on Android?'});
   t.mock.timers.tick(2000);
   const android=(await guest(chat)).messages.at(-1);
@@ -165,4 +173,27 @@ test('typing presence and explicit read receipts stay in the selected conversati
   assert.equal((await owner(firstThread)).visitorTyping,true);
   await guest(chat,{message:'Thanks for the help.'});
   assert.equal((await owner(firstThread)).visitorTyping,false);
+});
+
+test('a human reply cancels the queued auto answer and mutes the assistant',async t=>{
+  const {guest,owner,chat}=await chatFixture(t);
+  await guest(chat,{message:'How do I set up Fire TV?'});
+  const thread=(await owner('/api/admin/chat/queue')).threads[0];
+  // Agent answers before the 2s typing delay elapses.
+  assert.equal((await owner('/api/admin/chat?thread='+thread.id,{message:'Hi, Tasmee here. Which device do you use?'})).status,200);
+  t.mock.timers.tick(2000);
+  const view=await guest(chat);
+  assert.equal(view.nextReplyIn,null);
+  assert.equal(view.messages.at(-1).sender,'staff');
+  assert.equal(view.messages.at(-1).body,'Hi, Tasmee here. Which device do you use?');
+  assert.equal(view.messages.some(message=>message.topic),false,'Queued assistant answer must be dropped');
+  const followUp=await guest(chat,{message:'I use a Fire TV Stick.'});
+  assert.equal(followUp.nextReplyIn,null);
+  t.mock.timers.tick(3000);
+  assert.equal((await guest(chat)).messages.at(-1).body,'I use a Fire TV Stick.');
+  // Quiet past the human reply window: assistant resumes.
+  t.mock.timers.tick(30*60*1000+5000);
+  await guest(chat,{message:'How do I set up Fire TV?'});
+  t.mock.timers.tick(2000);
+  assert.equal((await guest(chat)).messages.at(-1).href,'/help#fire');
 });
