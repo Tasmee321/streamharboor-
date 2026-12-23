@@ -17,7 +17,7 @@
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "nodemailer": "^10.6.4",
+    "nodemailer": "^10.6.11",
     "stripe": "^22.0.0"
   }
 }
